@@ -9,12 +9,14 @@ import os
 import re
 import signal
 import subprocess
+import threading
 import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import h5py
 import pytest
 from flask.testing import FlaskClient
 
@@ -41,10 +43,13 @@ ENGINE = """\
 # generate_3d_model CONFIG --out-dir DIR --output-format HDF5 --np 2
 grep -q MODEL_VERSION=2.09 "$1" || exit 9
 test "$2 $4 $5 $6 $7" = "--out-dir --output-format HDF5 --np 2" || exit 9
+hold() { while test -e {control}/hold; do sleep 0.1; done; }
 case "$(cat {control}/behaviour)" in
-    work) echo model > "$3/velocity_model.h5" ;;
-    hold) while test -e {control}/hold; do sleep 0.1; done
-          echo model > "$3/velocity_model.h5" ;;
+    work) cp {control}/whole.h5 "$3/velocity_model.h5" ;;
+    hold) hold; cp {control}/whole.h5 "$3/velocity_model.h5" ;;
+    # The real one starts processes of its own.
+    hold_with_helpers) hold & hold & hold ;;
+    lose_slices) cp {control}/partial.h5 "$3/velocity_model.h5" ;;
     fail) exit 1 ;;
     nothing) ;;
 esac
@@ -61,6 +66,8 @@ class Runs:
         self.control = folder / "control"
         self.control.mkdir()
         self.engine_does("work")
+        self.write_model("whole.h5", slices_written=5)
+        self.write_model("partial.h5", slices_written=4)
         commands = folder / "bin"
         commands.mkdir()
         engine = commands / "generate_3d_model"
@@ -72,8 +79,14 @@ class Runs:
     def engine_does(self, behaviour: str) -> None:
         """Choose what the next runs do. Those that hold wait for ``let_go``."""
         (self.control / "behaviour").write_text(behaviour)
-        if behaviour == "hold":
+        if behaviour.startswith("hold"):
             (self.control / "hold").touch()
+
+    def write_model(self, name: str, slices_written: int) -> None:
+        """Write a model of 5 slices as the engine does: zeros until written."""
+        with h5py.File(self.control / name, "w") as model:
+            rho = model.create_dataset("properties/rho", (3, 5, 4), dtype="f4")
+            rho[:, :slices_written, :] = 2.7
 
     def let_go(self) -> None:
         (self.control / "hold").unlink(missing_ok=True)
@@ -162,14 +175,24 @@ def test_third_run_waits_for_a_place(runs: Runs):
 
 
 @pytest.mark.parametrize(
-    "ending", ["engine_fails", "no_output", "over_the_limit", "run_process_killed"]
+    "ending",
+    [
+        "engine_fails",
+        "no_output",
+        "slices_lost",
+        "over_the_limit",
+        "run_process_killed",
+    ],
 )
 def test_run_that_dies_is_reported(
     runs: Runs, monkeypatch: pytest.MonkeyPatch, ending: str
 ):
-    runs.engine_does(
-        {"engine_fails": "fail", "no_output": "nothing"}.get(ending, "hold")
-    )
+    behaviours = {
+        "engine_fails": "fail",
+        "no_output": "nothing",
+        "slices_lost": "lose_slices",
+    }
+    runs.engine_does(behaviours.get(ending, "hold"))
     if ending == "over_the_limit":
         monkeypatch.setenv("NZCVM_RUN_LIMIT_SECONDS", "1")
     run_id = runs.start()
@@ -182,15 +205,76 @@ def test_run_that_dies_is_reported(
         assert not runs.has_output_folder(run_id)
 
 
-def kill_run_process(run_id: str) -> None:
+def processes(pattern: str) -> list[int]:
     found = subprocess.run(
-        ["pgrep", "-f", f"run_model .*{run_id}"],
-        check=False,
-        capture_output=True,
-        text=True,
+        ["pgrep", "-f", pattern], check=False, capture_output=True, text=True
     )
-    (pid,) = found.stdout.split()
-    os.kill(int(pid), signal.SIGKILL)
+    return [int(pid) for pid in found.stdout.split()]
+
+
+def kill_run_process(run_id: str) -> None:
+    (pid,) = processes(f"run_model .*{run_id}")
+    os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("ending", ["engine_killed", "over_the_limit"])
+def test_engine_leaves_no_process_behind(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch, ending: str
+):
+    """As when memory runs out: what is left over would keep its share of it."""
+    if ending == "over_the_limit":
+        monkeypatch.setenv("NZCVM_RUN_LIMIT_SECONDS", "1")
+    runs.engine_does("hold_with_helpers")
+    run_id = runs.start()
+    runs.wait_for(run_id, "running")
+    engine = f"^/bin/sh .*/generate_3d_model .*{run_id}"
+    deadline = time.monotonic() + 5
+    while len(processes(engine)) < 3:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    if ending == "engine_killed":
+        os.kill(min(processes(engine)), signal.SIGKILL)
+    runs.wait_for(run_id, "failed")
+    assert processes(f"generate_3d_model .*{run_id}") == []
+
+
+def test_old_requests_leave_room_for_others(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
+):
+    """Each of them holds a thread for as long as its model takes."""
+    monkeypatch.setattr(backend, "old_requests", threading.BoundedSemaphore(2))
+    runs.engine_does("hold")
+    with ThreadPoolExecutor(2) as pool:
+        waiting = [
+            pool.submit(backend.app.test_client().post, "/run-nzcvm", json=REQUEST)
+            for _ in range(2)
+        ]
+        deadline = time.monotonic() + 5
+        while len(list(runs.scratch.glob("*/started"))) < 2:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        refused = runs.client.post("/run-nzcvm", json=REQUEST)
+        runs.let_go()
+        assert [job.result().status_code for job in waiting] == [200, 200]
+    assert refused.status_code == 503
+    assert "run-nzcvm/start" in refused.text
+    assert len(list(runs.scratch.glob("*/nzcvm.cfg"))) == 2
+    assert runs.client.post("/run-nzcvm", json=REQUEST).status_code == 200
+
+
+def test_run_that_waited_long_looks_new_when_it_starts(runs: Runs):
+    """The installer takes an output folder older than two hours for a leftover."""
+    runs.engine_does("hold")
+    working = [runs.start(), runs.start()]
+    for run_id in working:
+        runs.wait_for(run_id, "running")
+    waited = runs.start()
+    output = runs.scratch / waited / "nzcvm_output"
+    os.utime(output, (0, 0))
+    for run_id in working:
+        kill_run_process(run_id)
+    runs.wait_for(waited, "running")
+    assert time.time() - output.stat().st_mtime < 60
 
 
 def test_dead_run_gives_its_place_back(runs: Runs, monkeypatch: pytest.MonkeyPatch):

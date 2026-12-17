@@ -186,7 +186,9 @@ systemctl stop nzcvm_webapp.service
 install -o root -g root -m 644 "$install_release/nzcvm_webapp.service" "$install_unit.new"
 mv -T -- "$install_unit.new" "$install_unit"
 systemctl daemon-reload
-systemctl reset-failed nzcvm_webapp.service
+systemctl enable nzcvm_webapp.service
+# It fails if systemd has nothing to forget about the unit.
+systemctl reset-failed nzcvm_webapp.service || true
 systemctl start nzcvm_webapp.service
 systemctl is-active --quiet nzcvm_webapp.service || refuse "nzcvm_webapp.service is not active."
 [[ $(inspect '{{.Image}} {{.State.Status}}' nzcvm_webapp_backend) == "$NZCVM_WEBAPP_BACKEND_IMAGE_ID running" ]] \

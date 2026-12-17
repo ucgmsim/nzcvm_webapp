@@ -178,4 +178,46 @@ unzip -tqq "$work/slow.zip"
 echo "$(stat -c %s "$work/slow.zip") bytes arrived in $(( SECONDS - began )) s; nginx stored $stored files meanwhile."
 (( SECONDS - began > 120 && stored == 0 )) || fail "this did not test a slow download"
 
+engine_processes() {  # Their IDs, the engine's own first
+    docker exec preview-nzcvm_webapp_backend python -c '
+import pathlib
+for folder in sorted(pathlib.Path("/proc").glob("[0-9]*"), key=lambda path: int(path.name)):
+    try:
+        command = (folder / "cmdline").read_bytes()
+    except OSError:
+        continue
+    if b"bin/generate_3d_model" in command or b"multiprocessing" in command:
+        print(folder.name)'
+}
+large_run() {
+    sed 's/"EXTENT_X": 20/"EXTENT_X": 90/; s/"EXTENT_Y": 20/"EXTENT_Y": 90/' \
+        "$repo/tests/live/small_model.json" \
+        | curl --fail --silent --json @- "${site}run-nzcvm/start" | grep -oE '[0-9a-f-]{36}'
+}
+
+step "An engine that is killed, as when memory runs out"
+run=$(large_run)
+for (( second = 0; second < 60; second++ )); do
+    mapfile -t engine < <(engine_processes)
+    (( ${#engine[@]} < 4 )) || break
+    sleep 1
+done
+(( ${#engine[@]} >= 4 )) || fail "the engine did not start its processes"
+docker exec preview-nzcvm_webapp_backend kill -9 "${engine[0]}"
+sleep 5
+[[ $(curl --fail --silent "${site}run-nzcvm/$run") == *failed* ]] || fail "the run is not reported as failed"
+[[ -z $(engine_processes) ]] || fail "the engine left processes behind"
+echo "All ${#engine[@]} of its processes are gone, and the run is reported as failed."
+
+step "A crowd of requests from old pages, whose senders give up"
+for number in {1..20}; do
+    curl --silent --max-time 5 --output /dev/null --json @"$repo/tests/live/small_model.json" "${site}run-nzcvm" &
+done
+for pid in $(jobs -p); do wait "$pid" || true; done
+for number in {1..40}; do
+    curl --fail --silent --max-time 2 --output /dev/null "${site}model-versions/list" \
+        || fail "request $number of 40 was not answered"
+done
+echo "All 40 requests of other users were answered meanwhile."
+
 if [[ -n "$keep" ]]; then cp -R -- "$work/models" "$keep"; fi

@@ -131,6 +131,8 @@ const CHECK_INTERVAL_MS = window.NZCVM_CHECK_INTERVAL_MS ?? 5000;
 // were not answered. The number matters in a hidden tab, where browsers slow the
 // checks to about one a minute.
 const GIVE_UP_CHECKS = 5;
+// A longer gap than this between two checks means that the computer was asleep.
+const ASLEEP_MS = 180000;
 const GIVE_UP_MS = window.NZCVM_GIVE_UP_MS ?? 60000;
 
 // Function to check on a run once. Returns its state, or null if the check was not
@@ -160,7 +162,12 @@ async function checkRun(runId) {
 async function waitForRun(runId, onState) {
     let unanswered = 0;
     let unansweredSince = null;
+    let lastCheck = Date.now();
     while (true) {
+        if (Date.now() - lastCheck > ASLEEP_MS) {
+            unanswered = 0; // Give the network time to come back
+        }
+        lastCheck = Date.now();
         const state = await checkRun(runId);
         if (state === 'done') {
             return;
@@ -174,8 +181,6 @@ async function waitForRun(runId, onState) {
         } else {
             unanswered++;
             if (unanswered === 1) {
-                // Not the time of the last answer: a computer that was asleep has
-                // had none for hours.
                 unansweredSince = Date.now();
             }
             if (unanswered >= GIVE_UP_CHECKS && Date.now() - unansweredSince > GIVE_UP_MS) {

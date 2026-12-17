@@ -3,15 +3,19 @@
 ``runs.start`` starts it with the run's folder. ``runs`` describes that folder.
 """
 
+import contextlib
 import fcntl
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import TextIO
+
+import h5py
 
 from nzcvm_webapp.nzcvm_webapp_backend import helpers, runs
 
@@ -54,19 +58,49 @@ def generate(config: Path, output: Path) -> None:
     Raises
     ------
     RuntimeError
-        If the engine fails, takes too long or writes nothing.
+        If the engine fails, takes too long or does not write a whole model.
     """
     limit = os.environ.get("NZCVM_RUN_LIMIT_SECONDS", "7200")
     command = ["generate_3d_model", str(config), "--out-dir", str(output)]
     command += ["--output-format", "HDF5", "--np", "2"]
-    # timeout also ends the processes that the engine starts.
-    ended = subprocess.run(["timeout", "--kill-after=10", limit, *command], check=False)
-    if ended.returncode in (124, 137):
+    engine = subprocess.Popen(
+        ["timeout", "--kill-after=10", limit, *command], process_group=0
+    )
+    status = engine.wait()
+    # The engine starts processes of its own. If it was killed, for example
+    # because memory ran out, they would wait for ever and keep their memory.
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(engine.pid, signal.SIGKILL)
+    if status in (124, 137):
         raise RuntimeError(f"The engine was stopped (limit: {limit} s).")
-    if ended.returncode:
-        raise RuntimeError(f"The engine ended with status {ended.returncode}.")
-    if not any(output.iterdir()):
-        raise RuntimeError("The engine wrote no files.")
+    if status:
+        raise RuntimeError(f"The engine ended with status {status}.")
+    check_complete(output / "velocity_model.h5")
+
+
+def check_complete(model: Path) -> None:
+    """Check that the engine wrote every slice of a model.
+
+    One of its processes writes the slices, and it does not notice if that one
+    dies near the end. Slices that were not written are zero.
+
+    Parameters
+    ----------
+    model : Path
+        The model's file.
+
+    Raises
+    ------
+    RuntimeError
+        If the file or a part of it is missing.
+    """
+    if not model.exists():
+        raise RuntimeError("The engine wrote no model.")
+    with h5py.File(model) as opened:
+        # Ground, and water, have a density everywhere at the deepest level.
+        deepest = opened["properties/rho"][-1]
+    if not deepest.all():
+        raise RuntimeError("The engine did not write the whole model.")
 
 
 def run(folder: Path) -> None:
@@ -81,6 +115,9 @@ def run(folder: Path) -> None:
     try:
         with take_place():
             (folder / "started").touch()
+            # The installer takes an old output folder for a leftover, and this
+            # run may have waited for hours.
+            output.touch()
             generate(config, output)
             shutil.copy(config, output)
             partial = folder / f"{runs.ZIP}.partial"

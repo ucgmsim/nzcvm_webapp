@@ -89,6 +89,15 @@ def test_trial_finishes_before_the_previous_release_stops(mantle: Mantle):
     assert trial_removed < min(index_of(mantle, "systemctl", "stop"))
 
 
+def test_unit_that_was_disabled_by_hand_is_enabled_again(mantle: Mantle):
+    """Otherwise the site would not come back after a reboot."""
+    mantle.stage_bundle()
+    mantle.update(enabled=False)
+    result = install(mantle)
+    assert result.returncode == 0, result.stderr
+    assert mantle.state["enabled"] is True
+
+
 def test_images_are_loaded_from_the_bundle(mantle: Mantle):
     mantle.stage_bundle()
     assert install(mantle).returncode == 0

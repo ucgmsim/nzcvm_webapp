@@ -4,6 +4,7 @@ End points for the NZCVM webapp backend.
 
 import logging
 import os
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -29,6 +30,9 @@ logger = app.logger
 # Made by startup.sh with generate_model_outlines.py.
 GEOJSON_DIR = Path(os.environ.get("NZCVM_OUTLINES_DIR", "/app/outlines"))
 MODEL_VERSIONS_DIR = MODEL_VERSIONS_ROOT
+# Each request to the old address holds one of the process's 32 threads until its
+# model is done, even if the sender has gone. Most must stay free for others.
+old_requests = threading.BoundedSemaphore(8)
 
 
 # --- Flask Route ---
@@ -258,16 +262,27 @@ def generate_and_wait() -> tuple[Response, int]:
 
     This is how the page asked for a model before release 20261219. Such pages
     stay open, or in caches, for a while, and scripts may ask this way too. A
-    proxy ends the request if the model takes longer than about two minutes.
+    proxy ends the request if the model takes longer than about two minutes, but
+    the model is generated all the same.
 
     Returns
     -------
     tuple[Response, int]
-        The zip, or an error with the status 500.
+        The zip, or an error with the status 500, or 503 if too many such
+        requests are waiting.
     """
-    run_id = runs.start(requested_config())
-    while (state := runs.state(run_id)) in {"queued", "running"}:
-        time.sleep(0.5)
+    config = requested_config()
+    if not old_requests.acquire(blocking=False):
+        error = (
+            "Too many requests are waiting. Reload the page, or use run-nzcvm/start."
+        )
+        return jsonify({"error": error}), 503
+    try:
+        run_id = runs.start(config)
+        while (state := runs.state(run_id)) in {"queued", "running"}:
+            time.sleep(0.5)
+    finally:
+        old_requests.release()
     if state != "done":
         error = "NZCVM process failed. Check server logs for details."
         return jsonify({"error": error}), 500

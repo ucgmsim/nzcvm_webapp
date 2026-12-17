@@ -80,13 +80,16 @@ class Site:
 
             def do_POST(self) -> None:
                 length = int(self.headers["Content-Length"])
-                site.requests.append(json.loads(self.rfile.read(length)))
-                if self.path != "/nzcvm_webapp/run-nzcvm":
-                    self.reply(None)
-                elif site.states is None:
+                request = json.loads(self.rfile.read(length))
+                site.requests.append({"address": self.path, **request})
+                address = self.path.removeprefix("/nzcvm_webapp/")
+                if address == "run-nzcvm/start" and site.states is not None:
+                    self.reply(b'{"id": "some-id"}', 202)
+                elif address == "run-nzcvm":
+                    # Both releases answer here with the zip.
                     self.reply(zipped(zipfile.ZIP_LZMA))
                 else:
-                    self.reply(b'{"id": "some-id"}', 202)
+                    self.reply(None)
 
             def log_message(self, *args: object) -> None:
                 pass
@@ -178,8 +181,12 @@ def test_model_is_requested_and_extracted(site: Site, tmp_path: Path):
     result = check("model", site.url, tmp_path / "model")
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "model/velocity_model.h5").read_bytes() == b"model"
-    (request,) = site.requests
-    assert request["MODEL_VERSION"] == "2.09"
+    # Release 20261218 does not know the first address.
+    assert [r["address"] for r in site.requests] == [
+        "/nzcvm_webapp/run-nzcvm/start",
+        "/nzcvm_webapp/run-nzcvm",
+    ]
+    assert site.requests[1]["MODEL_VERSION"] == "2.09"
 
 
 def test_model_of_a_background_run_is_followed_to_its_zip(site: Site, tmp_path: Path):
@@ -192,6 +199,7 @@ def test_model_of_a_background_run_is_followed_to_its_zip(site: Site, tmp_path: 
     assert request["MODEL_VERSION"] == "3.01_EP2020"
     assert (request["EXTENT_X"], request["EXTENT_Y"]) == (90, 90)
     assert request["EXTENT_ZMAX"] == 30
+    assert site.states == [], "every check was made"
 
 
 def test_failed_run_is_reported(site: Site, tmp_path: Path):

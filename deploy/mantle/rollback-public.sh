@@ -58,7 +58,8 @@ fi
 # Also when the file was already back: an earlier rollback may have stopped here.
 systemctl daemon-reload
 if ! previous_runs 2>/dev/null; then
-    systemctl reset-failed nzcvm_webapp.service
+    # It fails if systemd has nothing to forget about the unit.
+    systemctl reset-failed nzcvm_webapp.service || true
     # If a stop is still under way, systemd waits for it and then starts.
     systemctl start nzcvm_webapp.service
     previous_runs || refuse "Release $rollback_id was started, but it is not running its own images."

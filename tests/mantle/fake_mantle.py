@@ -258,6 +258,9 @@ def systemctl(args: list[str]) -> None:
     if args[-1] != SERVICE:
         violation(f"systemctl called for another service: {args}")
     if verb == "reset-failed":
+        # Nothing keeps a unit loaded that is neither running nor enabled.
+        if not state["enabled"] and state["service"] == "inactive":
+            fail(f"Failed to reset failed state of unit {SERVICE}: not loaded.")
         return
     if verb == "is-active":
         if "--quiet" not in args:

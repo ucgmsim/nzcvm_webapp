@@ -136,6 +136,26 @@ def test_slowed_checks_are_not_taken_for_a_lost_connection(
     expect(status(page)).to_have_class("status-green")
 
 
+def test_hours_asleep_do_not_count_as_a_lost_connection(page: Page, site: StandInSite):
+    """One check fails as the computer goes to sleep, and some as it wakes."""
+    site.answers = ["running", 502, 502, 502, 502, 502, "running", "done"]
+    page.evaluate(
+        """() => {
+            const now = Date.now, fetched = window.fetch;
+            let asleep = 0, checks = 0;
+            Date.now = () => now() + asleep;
+            window.fetch = (address, options) => {
+                // The first check after the first failed one comes hours later.
+                if (options?.method !== 'POST' && ++checks === 3) asleep = 3 * 3600000;
+                return fetched(address, options);
+            };
+        }"""
+    )
+    with page.expect_download():
+        generate(page)
+    expect(status(page)).to_have_class("status-green")
+
+
 def test_countdown_is_right_after_the_tab_was_hidden(page: Page, site: StandInSite):
     site.answers = ["running"]
     generate(page)

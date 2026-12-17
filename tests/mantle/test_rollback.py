@@ -70,6 +70,14 @@ def test_rollback_completes_from_any_partial_switch(mantle: Mantle, partial: str
     check_previous_release_is_live(mantle)
 
 
+def test_rollback_works_with_a_unit_that_was_disabled(mantle: Mantle):
+    mantle.switch_to_release()
+    mantle.update(enabled=False)
+    result = rollback(mantle)
+    assert result.returncode == 0, result.stderr
+    check_previous_release_is_live(mantle)
+
+
 def test_rollback_run_twice_is_harmless(mantle: Mantle):
     mantle.switch_to_release()
     assert rollback(mantle).returncode == 0

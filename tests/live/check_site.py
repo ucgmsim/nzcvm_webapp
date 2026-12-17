@@ -131,15 +131,15 @@ def generate_model(
     config["MODEL_VERSION"] = version.replace("p", ".", 1)
     config |= {"EXTENT_X": extent, "EXTENT_Y": extent, "EXTENT_ZMAX": depth}
     runs = urljoin(url, "run-nzcvm")
-    request = urllib.request.Request(
-        runs,
-        data=json.dumps(config).encode(),
-        headers={**HEADERS, "Content-Type": "application/json"},
-    )
     began = time.monotonic()
-    with urllib.request.urlopen(request, timeout=600) as response:
-        body = response.read()
-    if response.status == 202:
+    try:
+        status, body = send(f"{runs}/start", config)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        # Release 20261218 answers the request itself with the zip.
+        status, body = send(runs, config)
+    if status == 202:
         run = f"{runs}/{json.loads(body)['id']}"
         state = wait_for_run(run, every)
         if state != "done":
@@ -154,6 +154,17 @@ def generate_model(
             f" {len(body) / 1e6:.1f} MB after {time.monotonic() - began:.0f} s"
         )
     return []
+
+
+def send(url: str, config: dict) -> tuple[int, bytes]:
+    """Post a configuration, and return the answer's status and body."""
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(config).encode(),
+        headers={**HEADERS, "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=600) as response:
+        return response.status, response.read()
 
 
 def wait_for_run(run: str, every: float) -> str:
