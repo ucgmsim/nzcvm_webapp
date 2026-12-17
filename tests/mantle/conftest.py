@@ -1,5 +1,6 @@
 """A fake Mantle: a folder tree, stand-in commands and their recorded state."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -69,6 +70,9 @@ class Mantle:
         self.release = self.app / "releases" / RELEASE_ID
         self.data = self.app / "data/nzcvm_data-f8fc1c9"
         self.unit = self.root / "etc/systemd/system" / SERVICE
+        self.bundle = (
+            self.root / f"mnt/new_data/web_apps/staging/nzcvm_webapp-{RELEASE_ID}"
+        )
         self.unit.parent.mkdir(parents=True)
         (self.root / "mnt/new_data/web_apps/staging").mkdir(parents=True)
         (self.root / "home").mkdir()
@@ -158,6 +162,42 @@ class Mantle:
         self.data.mkdir(parents=True)
         (self.data / "nzcvm_registry.yaml").write_text("tomography: []\n")
         return self.release
+
+    def stage_bundle(self) -> Path:
+        """Stage a real bundle with a small data folder; return the installer."""
+        subprocess.run(
+            ["bash", str(DEPLOY / "make-bundle.sh"), RELEASE_ID, str(self.bundle)],
+            check=True,
+            capture_output=True,
+        )
+        data = self.bundle / "nzcvm_data-f8fc1c9"
+        (data / "tomography").mkdir(parents=True)
+        (data / "nzcvm_registry.yaml").write_text("tomography: []\n")
+        (data / "tomography/ep2020.h5").write_text("velocities\n")
+        sums = self.checksums(data, "./nzcvm_registry.yaml", "./tomography/ep2020.h5")
+        (self.bundle / "data.sha256").write_text(sums)
+        # As on Mantle, where only arr65 can read the staging folder.
+        for path in (data, *data.rglob("*")):
+            path.chmod(0o700 if path.is_dir() else 0o600)
+        self.sign_bundle()
+        return self.bundle / "install-public.sh"
+
+    def sign_bundle(self) -> None:
+        """Write SHA256SUMS for the bundle's files as they are now."""
+        names = sorted(
+            path.name
+            for path in self.bundle.iterdir()
+            if path.is_file() and path.name != "SHA256SUMS"
+        )
+        sums = self.checksums(self.bundle, *names)
+        (self.bundle / "SHA256SUMS").write_text(sums)
+
+    @staticmethod
+    def checksums(folder: Path, *names: str) -> str:
+        return "".join(
+            f"{hashlib.sha256((folder / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in names
+        )
 
     def switch_to_release(self) -> Path:
         """Reach the state that a successful installation leaves."""

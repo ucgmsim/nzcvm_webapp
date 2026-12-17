@@ -119,8 +119,6 @@ def source(tmp_path: Path) -> Path:
     (folder / f"releases/{RELEASE_ID}/data.sha256").write_text(
         f"{'b' * 64}  ./nzcvm_registry.yaml\n"
     )
-    for name in ("install-public.sh", "rollback-public.sh"):
-        (folder / name).touch()
     return folder
 
 

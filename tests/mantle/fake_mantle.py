@@ -190,7 +190,7 @@ def docker(args: list[str]) -> None:
             for name in names:
                 named(name)["restart"] = policy.removeprefix("--restart=")
                 print(name)
-        case ["stop", "--time", "30", *names]:
+        case ["stop", "-t", "30", *names]:
             for name in names:
                 if "docker_stop_fails" in state["faults"] and "backend" in name:
                     fail(f"cannot stop container: {name}")
@@ -284,6 +284,8 @@ def systemctl(args: list[str]) -> None:
         if "wrong_image_running" in state["faults"]:
             state["containers"]["nzcvm_webapp_backend"]["image"] = "sha256:" + "f" * 64
         state["service"] = "active"
+        if "service_dies_after_start" in state["faults"]:
+            state["service"] = "activating"
         save(state)
         for fault, number in (
             ("sighup_during_start", signal.SIGHUP),
@@ -293,9 +295,11 @@ def systemctl(args: list[str]) -> None:
                 # A terminal signals its whole foreground group, this included.
                 signal.signal(number, signal.SIG_DFL)
                 os.killpg(os.getpgrp(), number)
-        if "terminal_lost_during_start" in state["faults"]:
+        if "output_lost_during_start" in state["faults"]:
+            # Closing a terminal signals the installer, not the commands it waits
+            # for, so a start in progress runs to its end.
             (FAKE / "starting").touch()
-            time.sleep(30)
+            time.sleep(1)
     else:
         violation(f"unknown systemctl command {args}")
 
@@ -316,6 +320,9 @@ def curl(args: list[str]) -> None:
     backends = [name.replace("frontend", "backend") for name in serving]
     if not serving or state["containers"][backends[0]]["status"] != "running":
         fail("curl: (7) Failed to connect", 7)
+    ours = state["containers"][serving[0]]["label"] == SERVICE
+    if "port_does_not_answer" in state["faults"] and ours and "8888" in ports:
+        fail("curl: (28) Operation timed out", 28)
     versions = MODELS[:-1] if "wrong_model_list" in state["faults"] else MODELS
     print(json.dumps({"model_versions": [{"version": v} for v in versions]}))
 
@@ -355,7 +362,8 @@ def main() -> None:
                     del kept[at : at + 2]
             os.execv("/usr/bin/install", ["install", *kept])
         case "chown", _:
-            pass
+            if "copy_is_damaged" in state["faults"]:
+                (Path(args[-1]) / "tomography/ep2020.h5").write_text("velocitiex\n")
         case "systemd-analyze", ["verify", path]:
             if not Path(path).is_file():
                 fail(f"Failed to load {path}")
