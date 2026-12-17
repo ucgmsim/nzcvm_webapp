@@ -3,14 +3,15 @@ End points for the NZCVM webapp backend.
 """
 
 import logging
-import re
+import os
 import tempfile
 from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_file
 from flask_cors import CORS
+from velocity_modelling.constants import MODEL_VERSIONS_ROOT
 
-from nzcvm_webapp.nzcvm_webapp_backend import helpers
+from nzcvm_webapp.nzcvm_webapp_backend import helpers, model_versions
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for all routes
@@ -24,12 +25,9 @@ logging.basicConfig(level=logging.INFO)
 logger = app.logger
 
 # --- Configuration ---
-GEOJSON_DIR = Path(
-    "/usr/local/lib/python3.12/site-packages/velocity_modelling/generated_basin_geojsons"
-)
-MODEL_VERSIONS_DIR = Path(
-    "/usr/local/lib/python3.12/site-packages/velocity_modelling/model_versions"
-)
+# Made by startup.sh with generate_model_outlines.py.
+GEOJSON_DIR = Path(os.environ.get("NZCVM_OUTLINES_DIR", "/app/outlines"))
+MODEL_VERSIONS_DIR = MODEL_VERSIONS_ROOT
 
 
 # --- Flask Route ---
@@ -41,7 +39,7 @@ def list_model_versions() -> Response:
     -------
     Response
         JSON response containing a list of available model versions with their
-        corresponding GeoJSON files.
+        corresponding GeoJSON files. A version is available if it has one.
     """
     try:
         if not MODEL_VERSIONS_DIR.exists():
@@ -50,67 +48,26 @@ def list_model_versions() -> Response:
         if not GEOJSON_DIR.exists():
             return jsonify({"error": "GeoJSON directory not found"}), 404
 
-        # Find YAML model version files
-        model_versions = []
-        for yaml_path in MODEL_VERSIONS_DIR.glob("*.yaml"):
-            # Extract version from filename (e.g., "2p03.yaml" -> "2p03")
-            version_name = yaml_path.stem
-
-            # Look for corresponding GeoJSON file
-            geojson_filename = f"{version_name}_basins.geojson"
-            geojson_path = GEOJSON_DIR / geojson_filename
-
-            if geojson_path.exists():
-                # Create a more descriptive display version
-                # Convert version format (e.g., "2p03" -> "2.03", "2p03_nelson_only" -> "2.03 Nelson Only")
-                if "_" in version_name:
-                    # Split on underscore to get base version and descriptor
-                    base_version, descriptor = version_name.split("_", 1)
-
-                    # Convert base version format (e.g., "2p03" -> "2.03")
-                    base_display = base_version.replace("p", ".")
-
-                    # Format descriptor (replace underscores with spaces and title case)
-                    formatted_descriptor = descriptor.replace("_", " ").title()
-                    display_version = f"{base_display} {formatted_descriptor}"
-                else:
-                    # No descriptor, just convert base version
-                    base_version = version_name  # Set base_version for versions without descriptors
-                    display_version = base_version.replace("p", ".")
-
-                model_versions.append(
+        available = [
+            path.stem
+            for path in MODEL_VERSIONS_DIR.glob("*.yaml")
+            if (GEOJSON_DIR / f"{path.stem}_basins.geojson").exists()
+        ]
+        return jsonify(
+            {
+                "model_versions": [
                     {
-                        "version": version_name,
-                        "display_version": display_version,
-                        "geojson_file": geojson_filename,
-                        "yaml_file": yaml_path.name,
-                        "base_version": base_version,
+                        "version": version,
+                        "display_version": model_versions.display_name(version),
+                        "geojson_file": f"{version}_basins.geojson",
+                        "yaml_file": f"{version}.yaml",
+                        "base_version": version.split("_")[0],
+                        "default": version == model_versions.DEFAULT_VERSION,
                     }
-                )
-
-        # Custom sorting function to sort by version number (descending) and then by descriptor presence
-        def sort_key(model: dict[str, str]) -> tuple[int, int, int, str]:
-            version_name = model["version"]
-
-            # Extract base version number for primary sorting
-            base_version = model["base_version"]
-            version_match = re.match(r"(\d+)p(\d+)", base_version)
-            if version_match:
-                # Convert to comparable format: higher numbers first
-                major = int(version_match[1])
-                minor = int(version_match[2])
-                version_num = (major, minor)
-            else:
-                # Fallback for non-standard version formats
-                version_num = (0, 0)
-
-            # Secondary sort: models without descriptors first (0), then with descriptors (1)
-            has_descriptor = 1 if "_" in version_name else 0
-
-            # Tertiary sort: alphabetical by full version name for consistent ordering
-            return (-version_num[0], -version_num[1], has_descriptor, version_name)
-
-        return jsonify({"model_versions": sorted(model_versions, key=sort_key)})
+                    for version in model_versions.in_list_order(available)
+                ]
+            }
+        )
 
     except Exception as e:  # noqa: BLE001 # Catch-all for unexpected errors in API endpoint
         logger.error(f"Error listing model versions: {e}")

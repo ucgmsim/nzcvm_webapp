@@ -59,3 +59,7 @@ known-first-party = [
 
 [tool.deptry]
 known_first_party = ["velocity_modelling"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
