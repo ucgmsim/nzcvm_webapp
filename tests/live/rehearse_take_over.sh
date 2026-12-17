@@ -28,7 +28,7 @@ work=$(mktemp -d)
 root="$work/root"
 systemd="$work/systemd"
 app="$root/mnt/new_data/web_apps/nzcvm_webapp"
-bundle="$root/mnt/new_data/web_apps/staging/nzcvm_webapp-$release_id"
+bundle="$app/staging/nzcvm_webapp-$release_id"
 unit="$root/etc/systemd/system/nzcvm_webapp.service"
 
 clean_up() {
@@ -165,7 +165,7 @@ case "$1" in
         setsid bash -c '"${@:2}"; echo $? > "$1/status"' - "$state" "$NZCVM_WEBAPP_TEST_ROOT"$command \
             < /dev/null >> "$state/journal" 2>&1 &
         echo $! > "$state/main"
-        act ExecStartPost || { finish; exit 1; }
+        MAINPID=$(<"$state/main") act ExecStartPost || { finish; exit 1; }
         if [[ -e "$state/fail-start" ]]; then finish; exit 1; fi
         touch "$state/active"
         ;;
@@ -214,7 +214,7 @@ check_site model "$site" "$work/reference"
 step "Check, then install"
 output=$(on_mantle bash "$bundle/install-public.sh" --check)
 echo "$output"
-[[ "$output" == *"Nothing was changed"* && ! -e "$app" ]] || fail "--check changed something"
+[[ "$output" == *"Nothing was changed"* && $(ls "$app") == staging ]] || fail "--check changed something"
 on_mantle bash "$bundle/install-public.sh"
 check_site compare "$site" "$work/before"
 check_site model "$site" "$work/after"
@@ -235,8 +235,10 @@ echo "The service ended with status $(<"$systemd/status") after about $second s.
 on_mantle systemctl start nzcvm_webapp.service
 check_site compare "$site" "$work/before"
 
-step "Roll back"
-on_mantle bash "$app/releases/$release_id/rollback-public.sh"
+step "Roll back, from a folder that the service's account cannot enter"
+mkdir "$work/closed"
+(cd "$work/closed" && chmod 000 . && on_mantle bash "$app/releases/$release_id/rollback-public.sh")
+chmod 700 "$work/closed"
 check_old_site_is_back
 
 step "Install while a model is being generated"
@@ -255,6 +257,29 @@ check_old_site_is_back
 step "A new service that does not start"
 touch "$systemd/fail-start"
 if on_mantle bash "$bundle/install-public.sh"; then fail "it reported success"; fi
+rm "$systemd/fail-start"
+check_old_site_is_back
+
+step "Lose the connection while Docker is still stopping the old site"
+# Half a request keeps nginx, and so docker stop, waiting for its 30 seconds.
+exec 9<> /dev/tcp/127.0.0.1/8888
+printf 'GET / HTTP/1.1\r\n' >&9
+env PATH="$work/bin:$PATH" NZCVM_WEBAPP_TEST_ROOT="$root" REHEARSAL="$work" \
+    setsid bash "$bundle/install-public.sh" > "$work/interrupted.log" 2>&1 &
+installer=$!
+for (( tenth = 0; tenth < 900; tenth++ )); do
+    if pgrep --pgroup "$installer" --full 'docker .* stop -t 30' > /dev/null; then break; fi
+    kill -0 "$installer" 2>/dev/null || break
+    sleep 0.1
+done
+sleep 1
+pgrep --pgroup "$installer" --full 'docker .* stop -t 30' > /dev/null \
+    || fail "docker stop was not waiting: $(<"$work/interrupted.log")"
+kill -HUP -- "-$installer"
+if wait "$installer"; then fail "the interrupted installer reported success"; fi
+exec 9>&-
+tail -n 1 "$work/interrupted.log"
+[[ $(tail -n 1 "$work/interrupted.log") == *"The old site is back"* ]] || fail "$(<"$work/interrupted.log")"
 check_old_site_is_back
 
 if [[ -n "$reference" ]]; then cp -R -- "$work/reference" "$reference"; fi

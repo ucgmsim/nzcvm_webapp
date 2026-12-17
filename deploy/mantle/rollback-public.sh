@@ -7,6 +7,8 @@ set -euo pipefail
     exit 1
 }
 rollback_release=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# The caller's folder may be one that the nzcvm_webapp account cannot enter.
+cd /
 rollback_unit="${NZCVM_WEBAPP_TEST_ROOT:-}/etc/systemd/system/nzcvm_webapp.service"
 rollback_previous="$rollback_release/previous-nzcvm_webapp.service"
 rollback_label=org.quakecore.nzcvm-webapp.service
@@ -51,14 +53,25 @@ if (( rollback_new_exists )); then
     sudo -u nzcvm_webapp "$rollback_release/container-service.sh" cleanup
 fi
 if (( rollback_unit_is_new )); then
-    install -o root -g root -m 644 "$rollback_previous" "$rollback_unit"
+    # Replace the file in one step: half a unit would belong to no release.
+    install -o root -g root -m 644 "$rollback_previous" "$rollback_unit.new"
+    mv -T -- "$rollback_unit.new" "$rollback_unit"
 fi
 # Also when the file was already back: an earlier rollback may have stopped here.
 systemctl daemon-reload
 for name in "${rollback_renamed[@]}"; do
     "${rollback_docker[@]}" rename "$name-pre-move" "$name"
 done
-"${rollback_docker[@]}" update --restart=always nzcvm_webapp_backend nzcvm_webapp_frontend
+for name in nzcvm_webapp_frontend nzcvm_webapp_backend; do
+    # A stop that was interrupted goes on in the background, and would end a
+    # container that was "started" meanwhile. Stopping again waits for it.
+    # With the policy already "always", this rollback has been here before.
+    policy=$("${rollback_docker[@]}" container inspect --format '{{.HostConfig.RestartPolicy.Name}}' "$name")
+    if [[ "$policy" != always ]]; then
+        "${rollback_docker[@]}" stop -t 30 "$name" || echo "Could not stop $name; starting it anyway." >&2
+        "${rollback_docker[@]}" update --restart=always "$name"
+    fi
+done
 "${rollback_docker[@]}" start nzcvm_webapp_backend
 "${rollback_docker[@]}" start nzcvm_webapp_frontend
 

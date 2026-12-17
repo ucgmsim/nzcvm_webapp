@@ -30,6 +30,14 @@ def test_rollback_restores_old_containers_and_unit(mantle: Mantle):
     assert mantle.state["service"] == "inactive"
 
 
+def test_rollback_does_not_depend_on_the_callers_folder(mantle: Mantle):
+    """As when run from a home or staging folder that only arr65 can enter."""
+    release = mantle.switch_to_release()
+    result = mantle.run_from_closed_folder(release / "rollback-public.sh")
+    assert result.returncode == 0, result.stderr
+    assert mantle.state["containers"] == OLD_CONTAINERS
+
+
 def test_old_unit_is_never_started_or_stopped(mantle: Mantle):
     mantle.switch_to_release()
     assert rollback(mantle).returncode == 0
@@ -101,9 +109,12 @@ def test_rollback_run_twice_is_harmless(mantle: Mantle):
     mantle.switch_to_release()
     assert rollback(mantle).returncode == 0
     before = mantle.snapshot()
+    earlier = len(mantle.calls)
     result = rollback(mantle)
     assert result.returncode == 0, result.stderr
     assert mantle.snapshot() == before
+    # The old site is serving by now, and must not be interrupted again.
+    assert not any("stop" in call for call in mantle.calls[earlier:])
 
 
 def test_rollback_finishes_one_that_was_cut_short(mantle: Mantle):

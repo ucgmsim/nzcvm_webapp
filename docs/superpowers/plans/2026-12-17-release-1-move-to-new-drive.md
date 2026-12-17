@@ -449,16 +449,16 @@ Each step says who does it. Stop at the first result that differs from what is e
 - [ ] **Step 2 (Andrew, Mantle):**
 
 ```bash
-sudo install -d -o root -g root -m 755 /mnt/new_data/web_apps
-sudo install -d -o arr65 -g arr65 -m 700 /mnt/new_data/web_apps/staging
+sudo install -d -o root -g root -m 755 /mnt/new_data/web_apps/nzcvm_webapp
+sudo install -d -o arr65 -g arr65 -m 700 /mnt/new_data/web_apps/nzcvm_webapp/staging
 ```
 
-- [ ] **Step 3 (implementer):** make the bundle and copy it to `/mnt/new_data/web_apps/staging/nzcvm_webapp-20261218/`. On Mantle, as `arr65`, copy `fetch-data.sh` to staging and run it there with the pinned commit and destination `staging/nzcvm_webapp-20261218/nzcvm_data-f8fc1c9`. Expected: `sha256sum --check --quiet` prints nothing for both `SHA256SUMS` (in the bundle) and `data.sha256` (in the data folder), and the data folder has 380 files.
+- [ ] **Step 3 (implementer):** make the bundle and copy it to `/mnt/new_data/web_apps/nzcvm_webapp/staging/nzcvm_webapp-20261218/`. On Mantle, as `arr65`, copy `fetch-data.sh` to staging and run it there with the pinned commit and destination `staging/nzcvm_webapp-20261218/nzcvm_data-f8fc1c9`. Expected: `sha256sum --check --quiet` prints nothing for both `SHA256SUMS` (in the bundle) and `data.sha256` (in the data folder), and the data folder has 380 files.
 
 - [ ] **Step 4 (Andrew, Mantle):**
 
 ```bash
-sudo bash /mnt/new_data/web_apps/staging/nzcvm_webapp-20261218/install-public.sh --check
+sudo bash /mnt/new_data/web_apps/nzcvm_webapp/staging/nzcvm_webapp-20261218/install-public.sh --check
 ```
 
 Expected: ends with "Nothing was changed". If it says the running images differ from the pinned ones, update `deployment.env` to the IDs it prints, repeat Task 6 with them, and cut the bundle again.

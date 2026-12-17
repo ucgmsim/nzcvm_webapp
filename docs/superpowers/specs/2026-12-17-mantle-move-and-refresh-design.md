@@ -201,8 +201,8 @@ that it is good; they are not asking for new features.
 
 ```
 /mnt/new_data/web_apps/                        root:root 755, plain directory
-├── staging/                                   arr65:arr65 700, bundles awaiting install
 └── nzcvm_webapp/                              root:root 755
+    ├── staging/                               arr65:arr65 700, bundles awaiting install
     ├── releases/<YYYYMMDD>/                   root:root, files 644, scripts 755
     │   ├── compose.yml
     │   ├── deployment.env
@@ -218,6 +218,9 @@ that it is good; they are not asking for new features.
 
 `web_apps` is a plain directory like everything else on that drive, not a
 separate ZFS dataset. Other apps get their own folder beside `nzcvm_webapp`.
+It was made on 17 December 2026 with `nzgd_map`, which has the same layout. Its
+`README.txt` allows one folder per app, so `staging` is inside this app's
+folder, and each app has an entry in that file.
 
 The source for the scripts lives in this repo under `deploy/mantle/`, with
 each release's `deployment.env` and unit under `deploy/mantle/releases/<id>/`,
@@ -271,8 +274,8 @@ None of the scripts refer to `/mnt/mantle_data`.
 Same two images, same data commit (`f8fc1c9`), new location.
 
 1. Andrew creates the folders once:
-   `sudo install -d -o root -g root -m 755 /mnt/new_data/web_apps` and
-   `sudo install -d -o arr65 -g arr65 -m 700 /mnt/new_data/web_apps/staging`.
+   `sudo install -d -o root -g root -m 755 /mnt/new_data/web_apps/nzcvm_webapp` and
+   `sudo install -d -o arr65 -g arr65 -m 700 /mnt/new_data/web_apps/nzcvm_webapp/staging`.
 2. A fresh copy of `nzcvm_data` at `f8fc1c9`, including its LFS files and
    without `.git`, is placed in staging as `arr65` (no sudo). It is checked
    against a manifest of SHA-256 sums made from a separate fresh clone on the
@@ -390,8 +393,8 @@ development. `2p_nginx_config.conf` stays as the record of 2p's configuration.
 - Two containers with compose are kept; the app is not merged into one image.
 - Images are delivered as tested tarballs. Docker Hub is no longer part of
   deployment; the images already there are left as they are.
-- `web_apps` is a plain root-owned directory, with a `staging` folder owned
-  by `arr65` so that bundles can be copied there without sudo.
+- `web_apps` is a plain root-owned directory. This app's folder has a `staging`
+  folder owned by `arr65`, so that bundles can be copied there without sudo.
 - Claude copies bundles and data into `staging` over ssh as `arr65`. Every
   sudo command is run by Andrew.
 - Data is a fixed, read-only copy per `nzcvm_data` commit. The service no

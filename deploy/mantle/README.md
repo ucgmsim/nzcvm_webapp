@@ -12,11 +12,10 @@ moved. Its old files stay as they are: do not list, read, update or delete them.
 ## What is installed
 
 ```
-/mnt/new_data/web_apps/
-├── staging/                         new releases, waiting to be installed
-└── nzcvm_webapp/
-    ├── releases/<YYYYMMDD>/         one folder per release
-    └── data/nzcvm_data-<commit>/    read-only copy of nzcvm_data at that commit
+/mnt/new_data/web_apps/nzcvm_webapp/
+├── releases/<YYYYMMDD>/         one folder per release
+├── data/nzcvm_data-<commit>/    read-only copy of nzcvm_data at that commit
+└── staging/                     new releases, waiting to be installed
 ```
 
 A release never changes once it is installed. Its images are named by ID and
@@ -53,36 +52,43 @@ Steps 1 to 3 need no sudo.
    ```bash
    deploy/mantle/make-bundle.sh 20261218 /tmp/nzcvm_webapp-20261218
    rsync -a /tmp/nzcvm_webapp-20261218 deploy/mantle/fetch-data.sh \
-       mantle:/mnt/new_data/web_apps/staging/
+       mantle:/mnt/new_data/web_apps/nzcvm_webapp/staging/
    ```
 
 3. On Mantle, download the data into the staged release.
 
    ```bash
-   cd /mnt/new_data/web_apps/staging
+   cd /mnt/new_data/web_apps/nzcvm_webapp/staging
    ./fetch-data.sh f8fc1c932e9ab07050856ed320b3236df2487c41 nzcvm_webapp-20261218/nzcvm_data-f8fc1c9
    ```
 
 4. On Mantle, check everything. This changes nothing.
 
    ```bash
-   sudo bash /mnt/new_data/web_apps/staging/nzcvm_webapp-20261218/install-public.sh --check
+   sudo bash /mnt/new_data/web_apps/nzcvm_webapp/staging/nzcvm_webapp-20261218/install-public.sh --check
    ```
 
 5. Run the same command without `--check`. The site is away for less than a
    minute. The installer stops before that if any check fails, if the trial of
-   the new release fails, or if somebody's model is being generated. If the
-   switch itself fails, it brings the old site back.
+   the new release fails, or if somebody's model is being generated. It cannot
+   see a finished model that is still downloading, so choose a quiet moment.
+
+   If the switch itself fails, or the connection is lost, the installer brings
+   the old site back, which can take a few minutes. Its last line says whether
+   that worked.
 
 6. Open <https://quakecoresoft.canterbury.ac.nz/nzcvm_webapp/>, check that the
    basin outlines appear, and generate a small model.
 
-The `staging` folder is needed once. If it does not exist:
+The app's folder and `staging` are made once:
 
 ```bash
-sudo install -d -o root -g root -m 755 /mnt/new_data/web_apps
-sudo install -d -o arr65 -g arr65 -m 700 /mnt/new_data/web_apps/staging
+sudo install -d -o root -g root -m 755 /mnt/new_data/web_apps/nzcvm_webapp
+sudo install -d -o arr65 -g arr65 -m 700 /mnt/new_data/web_apps/nzcvm_webapp/staging
 ```
+
+`/mnt/new_data/web_apps/README.txt` lists every app in that folder. Keep this
+app's entry there up to date.
 
 ## Going back
 
@@ -91,8 +97,9 @@ sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261218/rollback-public.
 ```
 
 This can be run again if it is interrupted. From release 20261218 it returns to
-the containers from before the move, which read their data from the failing RAID,
-so use it only for as long as it takes to fix the fault.
+the containers from before the move, which read their data from the failing RAID.
+The old service file comes back too, and would use the RAID when Mantle next
+starts, so stay there only for as long as it takes to fix the fault.
 
 ## Looking after it
 

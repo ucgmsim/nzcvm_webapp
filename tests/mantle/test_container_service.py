@@ -1,5 +1,8 @@
 """Run the whole service script against stand-in commands."""
 
+import os
+import subprocess
+
 import pytest
 from conftest import BACKEND_ID, FRONTEND_ID, OLD_BACKEND, SERVICE, Mantle
 
@@ -113,6 +116,34 @@ def test_healthy_reports_the_frontend(
     containers["nzcvm_webapp_frontend"].update(status=status, health=health)
     mantle.update(containers=containers)
     assert service(mantle, "healthy").returncode == expected
+
+
+@pytest.mark.parametrize("action", ["cleanup", "trial"])
+def test_service_does_not_depend_on_the_callers_folder(mantle: Mantle, action: str):
+    release = mantle.install_release()
+    without_old_containers(mantle)
+    script = release / "container-service.sh"
+    result = mantle.run_from_closed_folder(script, action)
+    assert result.returncode == 0, result.stderr
+
+
+def test_healthy_stops_waiting_when_the_service_has_ended(mantle: Mantle):
+    mantle.install_release()
+    without_old_containers(mantle)
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    mantle.extra_env = {"MAINPID": str(ended.pid)}  # as systemd gives it
+    result = service(mantle, "healthy")
+    assert result.returncode == 1
+    assert "ended" in result.stderr
+
+
+def test_healthy_waits_while_the_service_runs(mantle: Mantle):
+    mantle.install_release()
+    without_old_containers(mantle)
+    service(mantle, "run")
+    mantle.extra_env = {"MAINPID": str(os.getpid())}
+    assert service(mantle, "healthy").returncode == 0
 
 
 def test_trial_uses_its_own_names_project_and_port(mantle: Mantle):

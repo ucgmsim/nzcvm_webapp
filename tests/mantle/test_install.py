@@ -217,6 +217,19 @@ def test_refusal_leaves_the_old_site_running(
     assert index_of(mantle, "systemctl", "start") == []
 
 
+@pytest.mark.parametrize("args", [["--check"], []])
+def test_refuses_when_it_cannot_ask_about_running_models(
+    mantle: Mantle, args: list[str]
+):
+    mantle.stage_bundle()
+    mantle.update(faults=["exec_fails", "model_being_generated"])
+    result = install(mantle, *args)
+    assert result.returncode == 1
+    assert "Could not ask" in result.stderr
+    assert "Every check passed" not in result.stdout
+    assert mantle.calls_that_change_anything == []
+
+
 def test_nothing_is_installed_while_a_model_is_being_generated(mantle: Mantle):
     mantle.stage_bundle()
     mantle.update(faults=["model_being_generated"])
@@ -263,7 +276,9 @@ def test_refuses_when_the_new_service_is_installed_but_not_running(mantle: Mantl
     "failure",
     [
         "docker_stop_fails",
+        "interrupted_during_stop",
         "second_rename_fails",
+        "unit_write_fails",
         "new_service_fails_to_start",
         "service_dies_after_start",
         "wrong_image_running",
@@ -279,8 +294,35 @@ def test_failed_switch_restores_the_old_site(mantle: Mantle, failure: str):
     assert result.returncode != 0
     check_old_site_is_untouched(mantle)
     assert mantle.state["service"] in {"failed", "inactive"}
-    assert "serving the site again" in result.stdout + result.stderr
-    assert "stand-in journal line" in result.stdout + result.stderr
+    assert "stand-in journal line" in result.stderr
+    # The last line alone must tell the operator where things stand.
+    assert "The old site is back" in result.stderr.splitlines()[-1]
+
+
+@pytest.mark.parametrize(
+    "failure, reason",
+    [
+        ("service_dies_after_start", "nzcvm_webapp.service is not active"),
+        ("wrong_image_running", "nzcvm_webapp_backend"),
+        ("port_does_not_answer", "port 8888"),
+    ],
+)
+def test_failed_last_check_is_named(mantle: Mantle, failure: str, reason: str):
+    mantle.stage_bundle()
+    mantle.update(faults=[failure])
+    result = install(mantle)
+    before_return = result.stderr.split("bringing the old site back")[0]
+    assert reason in before_return
+
+
+def test_failed_return_is_the_last_thing_said(mantle: Mantle):
+    mantle.stage_bundle()
+    mantle.update(faults=["nothing_answers"])
+    result = install(mantle)
+    assert result.returncode != 0
+    last = result.stderr.splitlines()[-1]
+    assert "THE SITE IS DOWN" in last
+    assert f"sudo bash {mantle.release}/rollback-public.sh" in last
 
 
 @pytest.mark.parametrize("output", ["terminal", "pipe"])
@@ -359,6 +401,8 @@ def test_installed_files_are_root_owned_and_world_readable(mantle: Mantle):
     assert (mantle.data / "tomography/ep2020.h5").read_text() == "velocities\n"
     assert [path.name for path in mantle.data.parent.iterdir()] == [mantle.data.name]
     for path in (mantle.app, *mantle.app.rglob("*")):
+        if path.is_relative_to(mantle.bundle.parent):
+            continue
         mode = path.stat().st_mode & 0o777
         if path.is_dir() or path.suffix == ".sh":
             assert mode == 0o755, path

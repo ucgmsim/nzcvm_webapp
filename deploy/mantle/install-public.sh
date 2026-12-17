@@ -37,20 +37,26 @@ install_unit="${NZCVM_WEBAPP_TEST_ROOT:-}/etc/systemd/system/nzcvm_webapp.servic
 install_previous="$install_release/previous-nzcvm_webapp.service"
 install_docker=(sudo -u nzcvm_webapp docker --host unix:///run/user/1009/docker.sock)
 install_label=org.quakecore.nzcvm-webapp.service
+install_rollback="sudo bash $install_release/rollback-public.sh"
 install_switching=0
 
 install_exit() {
-    local status=$?
+    local status=$? outcome
     trap - EXIT
     if (( install_switching )); then
         # The terminal may be gone, so from here on nothing may depend on it.
         trap '' HUP INT TERM PIPE
         set +e
         echo "The switch did not finish; bringing the old site back." >&2
-        setsid --wait bash "$install_release/rollback-public.sh" \
-            < /dev/null > "$install_release/last-rollback.log" 2>&1
+        if setsid --wait bash "$install_release/rollback-public.sh" \
+            < /dev/null > "$install_release/last-rollback.log" 2>&1; then
+            outcome="The switch failed. The old site is back; the reason is above."
+        else
+            outcome="THE SITE IS DOWN: the switch failed, and so did the return. Run: $install_rollback"
+        fi
         cat "$install_release/last-rollback.log" >&2
         journalctl -u nzcvm_webapp.service -n 60 --no-pager >&2
+        echo "$outcome" >&2
     fi
     exit "$status"
 }
@@ -79,7 +85,8 @@ report_model_being_generated() {
     # The app makes this folder for each request and removes it afterwards; a
     # run is limited to 60 minutes.
     running=$("${install_docker[@]}" exec nzcvm_webapp_backend \
-        find /tmp -mindepth 2 -maxdepth 2 -name nzcvm_output -mmin -70)
+        find /tmp -mindepth 2 -maxdepth 2 -name nzcvm_output -mmin -70) \
+        || refuse "Could not ask the old backend whether a model is being generated."
     [[ -n "$running" ]] || return 1
     echo "A model is being generated on the site now. Wait for it to finish before switching." >&2
 }
@@ -88,7 +95,6 @@ report_model_being_generated() {
     || refuse "The nzcvm_webapp account is not 1009:1010."
 mountpoint -q "$install_drive" || refuse "$install_drive is not mounted."
 
-install_rollback="sudo bash $install_release/rollback-public.sh"
 if cmp -s -- "$install_unit" nzcvm_webapp.service; then
     if systemctl is-active --quiet nzcvm_webapp.service \
         && [[ $(inspect '{{.Image}}' nzcvm_webapp_backend) == "$NZCVM_WEBAPP_BACKEND_IMAGE_ID" ]] \
@@ -160,15 +166,20 @@ install_switching=1
 "${install_docker[@]}" stop -t 30 nzcvm_webapp_frontend nzcvm_webapp_backend
 "${install_docker[@]}" rename nzcvm_webapp_frontend nzcvm_webapp_frontend-pre-move
 "${install_docker[@]}" rename nzcvm_webapp_backend nzcvm_webapp_backend-pre-move
-install -o root -g root -m 644 "$install_release/nzcvm_webapp.service" "$install_unit"
+# Replace the file in one step: half a unit would belong to no release.
+install -o root -g root -m 644 "$install_release/nzcvm_webapp.service" "$install_unit.new"
+mv -T -- "$install_unit.new" "$install_unit"
 systemctl daemon-reload
 systemctl enable nzcvm_webapp.service
 systemctl reset-failed nzcvm_webapp.service
 systemctl start nzcvm_webapp.service
-systemctl is-active --quiet nzcvm_webapp.service
-[[ $(inspect '{{.Image}} {{.State.Status}}' nzcvm_webapp_backend) == "$NZCVM_WEBAPP_BACKEND_IMAGE_ID running" ]]
-[[ $(inspect '{{.Image}} {{.State.Status}} {{.State.Health.Status}}' nzcvm_webapp_frontend) == "$NZCVM_WEBAPP_FRONTEND_IMAGE_ID running healthy" ]]
-curl --fail --silent --show-error --output /dev/null --max-time 20 http://127.0.0.1:8888/model-versions/list
+systemctl is-active --quiet nzcvm_webapp.service || refuse "nzcvm_webapp.service is not active."
+[[ $(inspect '{{.Image}} {{.State.Status}}' nzcvm_webapp_backend) == "$NZCVM_WEBAPP_BACKEND_IMAGE_ID running" ]] \
+    || refuse "nzcvm_webapp_backend is not running the pinned image."
+[[ $(inspect '{{.Image}} {{.State.Status}} {{.State.Health.Status}}' nzcvm_webapp_frontend) == "$NZCVM_WEBAPP_FRONTEND_IMAGE_ID running healthy" ]] \
+    || refuse "nzcvm_webapp_frontend is not running the pinned image, or is not healthy."
+curl --fail --silent --show-error --output /dev/null --max-time 20 http://127.0.0.1:8888/model-versions/list \
+    || refuse "The new site does not answer on port 8888."
 install_switching=0
 
 echo "Release $NZCVM_WEBAPP_RELEASE_ID is serving the site from $install_app."

@@ -9,6 +9,9 @@ usage() {
 (( $# == 1 )) || usage
 
 service_release=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# sudo keeps the caller's folder, and compose fails in one that this account
+# may not enter.
+cd /
 # Compose reads these settings from the environment.
 set -a
 source "$service_release/deployment.env"
@@ -46,13 +49,18 @@ check_names() {
 }
 
 wait_until_healthy() {
-    local frontend=$1 deadline=$((SECONDS + 120)) state
+    local frontend=$1 deadline=$((SECONDS + 120)) state ended
     while (( SECONDS < deadline )); do
+        # systemd gives the process that runs the containers as MAINPID. Ask
+        # before looking at the container, so that a last answer is not missed.
+        ended=0
+        [[ -z "${MAINPID:-}" ]] || kill -0 "$MAINPID" 2>/dev/null || ended=1
         state=$("${service_docker[@]}" container inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$frontend" 2>/dev/null || true)
         case "$state" in
             'running healthy') echo "$frontend is healthy."; return 0 ;;
             'running unhealthy'|exited*|dead*) echo "$frontend failed: $state" >&2; return 1 ;;
         esac
+        (( ! ended )) || { echo "The service ended before $frontend was healthy." >&2; return 1; }
         sleep 2
     done
     echo "$frontend did not become healthy within 120 seconds." >&2

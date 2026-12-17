@@ -71,12 +71,15 @@ class Mantle:
         self.data = self.app / "data/nzcvm_data-f8fc1c9"
         self.unit = self.root / "etc/systemd/system" / SERVICE
         self.bundle = (
-            self.root / f"mnt/new_data/web_apps/staging/nzcvm_webapp-{RELEASE_ID}"
+            self.root
+            / "mnt/new_data/web_apps/nzcvm_webapp/staging"
+            / f"nzcvm_webapp-{RELEASE_ID}"
         )
         self.unit.parent.mkdir(parents=True)
-        (self.root / "mnt/new_data/web_apps/staging").mkdir(parents=True)
+        self.bundle.parent.mkdir(parents=True)
         (self.root / "home").mkdir()
         self.unit.write_text(OLD_UNIT)
+        self.extra_env: dict[str, str] = {}
         self.save(
             {
                 "host": "mantle",
@@ -128,6 +131,7 @@ class Mantle:
             "LANG": "C.UTF-8",
             "NZCVM_WEBAPP_TEST_ROOT": str(self.root),
             "FAKE_MANTLE_DIR": str(self.fake),
+            **self.extra_env,
         }
 
     def run(self, script: Path, *args: str) -> subprocess.CompletedProcess:
@@ -144,6 +148,19 @@ class Mantle:
         )
         self.check_no_violations(result.stdout + result.stderr)
         return result
+
+    def run_from_closed_folder(
+        self, script: Path, *args: str
+    ) -> subprocess.CompletedProcess:
+        """Run a script from a folder that the service's account cannot enter."""
+        closed = self.fake / "closed"
+        closed.mkdir()
+        starter = self.fake / "from-closed.sh"
+        starter.write_text(f'cd "{closed}"; chmod 000 .; exec bash "$@"\n')
+        try:
+            return self.run(starter, str(script), *args)
+        finally:
+            closed.chmod(0o700)
 
     def check_no_violations(self, output: str = "") -> None:
         log = self.fake / "violations"

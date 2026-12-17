@@ -72,6 +72,7 @@ def render(template: str, name: str, container: dict) -> str:
         ".Image": container["image"],
         ".State.Status": container["status"],
         ".State.Health.Status": container["health"],
+        ".HostConfig.RestartPolicy.Name": container["restart"],
         f'.Label "{LABEL}"': container["label"],
         f'index .Config.Labels "{LABEL}"': container["label"],
     }
@@ -100,6 +101,11 @@ def start_container(state: dict, name: str) -> None:
 
 def compose(args: list[str]) -> None:
     """Act on the containers of one compose project."""
+    try:
+        os.stat(".")
+    except PermissionError:
+        # sudo keeps the caller's folder, which this account may not enter.
+        fail("stat .: permission denied")
     options = {}
     while args and args[0] in {"-p", "-f"}:
         options[args[0]], args = args[1], args[2:]
@@ -182,6 +188,8 @@ def docker(args: list[str]) -> None:
         case ["exec", name, "find", "/tmp", *_]:
             if named(name)["status"] != "running":
                 fail(f"container {name} is not running")
+            if "exec_fails" in state["faults"]:
+                fail("OCI runtime exec failed: exec failed")
             if "model_being_generated" in state["faults"] or (
                 "model_started_during_trial" in state["faults"] and state["trials"]
             ):
@@ -194,7 +202,15 @@ def docker(args: list[str]) -> None:
             for name in names:
                 if "docker_stop_fails" in state["faults"] and "backend" in name:
                     fail(f"cannot stop container: {name}")
+                if "interrupted_during_stop" in state["faults"] and state["trials"]:
+                    # Only the client dies; the daemon carries on stopping.
+                    state["faults"] = []
+                    named(name)["stopping"] = True
+                    save(state)
+                    signal.signal(signal.SIGHUP, signal.SIG_DFL)
+                    os.killpg(os.getpgrp(), signal.SIGHUP)
                 named(name)["status"] = "exited"
+                named(name).pop("stopping", None)
                 save(state)
         case ["rename", old, new]:
             state["renames"] += 1
@@ -307,6 +323,11 @@ def systemctl(args: list[str]) -> None:
 def curl(args: list[str]) -> None:
     """Answer the model list from whichever container holds the port."""
     state = load()
+    for container in state["containers"].values():
+        # By now a stop that nobody waited for has run its course.
+        if container.pop("stopping", False):
+            container["status"] = "exited"
+    save(state)
     url = args[-1]
     match = re.fullmatch(r"http://127\.0\.0\.1:(\d+)/model-versions/list", url)
     if not match:
@@ -320,6 +341,8 @@ def curl(args: list[str]) -> None:
     backends = [name.replace("frontend", "backend") for name in serving]
     if not serving or state["containers"][backends[0]]["status"] != "running":
         fail("curl: (7) Failed to connect", 7)
+    if "nothing_answers" in state["faults"] and "8888" in ports:
+        fail("curl: (28) Operation timed out", 28)
     ours = state["containers"][serving[0]]["label"] == SERVICE
     if "port_does_not_answer" in state["faults"] and ours and "8888" in ports:
         fail("curl: (28) Operation timed out", 28)
@@ -360,6 +383,9 @@ def main() -> None:
                 if flag in kept:
                     at = kept.index(flag)
                     del kept[at : at + 2]
+            if "unit_write_fails" in state["faults"] and str(UNIT) in kept[-1]:
+                Path(kept[-1]).write_text("[Unit]\nDescr")
+                fail("install: error writing: No space left on device")
             os.execv("/usr/bin/install", ["install", *kept])
         case "chown", _:
             if "copy_is_damaged" in state["faults"]:
