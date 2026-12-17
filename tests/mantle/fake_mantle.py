@@ -292,6 +292,8 @@ def systemctl(args: list[str]) -> None:
         state["service"] = "inactive"
         save(state)
     elif verb == "start":
+        if state["service"] == "active":
+            return  # it runs already, whatever its unit says by now
         if state["service"] == "deactivating":
             # A start waits for the stop that is under way.
             run("ExecStop")
