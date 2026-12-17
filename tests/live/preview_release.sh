@@ -180,13 +180,15 @@ echo "$(stat -c %s "$work/slow.zip") bytes arrived in $(( SECONDS - began )) s; 
 
 engine_processes() {  # Their IDs, the engine's own first
     docker exec preview-nzcvm_webapp_backend python -c '
+import os
 import pathlib
 for folder in sorted(pathlib.Path("/proc").glob("[0-9]*"), key=lambda path: int(path.name)):
     try:
         command = (folder / "cmdline").read_bytes()
     except OSError:
         continue
-    if b"bin/generate_3d_model" in command or b"multiprocessing" in command:
+    mine = folder.name == str(os.getpid())  # this command names them too
+    if not mine and (b"bin/generate_3d_model" in command or b"multiprocessing" in command):
         print(folder.name)'
 }
 large_run() {
@@ -199,11 +201,12 @@ step "An engine that is killed, as when memory runs out"
 run=$(large_run)
 for (( second = 0; second < 60; second++ )); do
     mapfile -t engine < <(engine_processes)
-    (( ${#engine[@]} < 4 )) || break
+    # Itself, two workers, the writer and a resource tracker.
+    (( ${#engine[@]} < 5 )) || break
     sleep 1
 done
-(( ${#engine[@]} >= 4 )) || fail "the engine did not start its processes"
-docker exec preview-nzcvm_webapp_backend kill -9 "${engine[0]}"
+(( ${#engine[@]} >= 5 )) || fail "the engine did not start its processes"
+docker exec preview-nzcvm_webapp_backend sh -c "kill -9 ${engine[0]}"
 sleep 5
 [[ $(curl --fail --silent "${site}run-nzcvm/$run") == *failed* ]] || fail "the run is not reported as failed"
 [[ -z $(engine_processes) ]] || fail "the engine left processes behind"
