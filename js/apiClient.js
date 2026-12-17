@@ -300,7 +300,7 @@ async function generateModelAndDownload() {
 
 
     try {
-        const response = await fetch('run-nzcvm', { // Relative path since we're served from /nzcvm_webapp/
+        const response = await fetch('run-nzcvm/start', { // Relative path since we're served from /nzcvm_webapp/
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',

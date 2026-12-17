@@ -58,13 +58,13 @@ import gzip
 import json
 import os
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import typer
 import yaml
-from velocity_modelling.constants import MODEL_VERSIONS_ROOT
 
 from nzcvm_webapp.nzcvm_webapp_backend.model_versions import missing_tomography
+from velocity_modelling.constants import MODEL_VERSIONS_ROOT
 
 # Create the Typer app
 app = typer.Typer(
@@ -114,17 +114,17 @@ def simplify_coordinates(
         x2, y2 = line_end
 
         # Calculate the distance from point to line
-        A = x2 - x1
-        B = y2 - y1
-        C = x1 * y2 - x2 * y1
+        dx = x2 - x1
+        dy = y2 - y1
+        cross = x1 * y2 - x2 * y1
 
         # Check if the line segment has zero length (start and end points are the same)
-        denominator = A * A + B * B
+        denominator = dx * dx + dy * dy
         if denominator == 0:
             # Line segment has zero length, return distance to the point
             return ((x0 - x1) ** 2 + (y0 - y1) ** 2) ** 0.5
 
-        distance = abs(A * y0 - B * x0 + C) / (denominator**0.5)
+        distance = abs(dx * y0 - dy * x0 + cross) / (denominator**0.5)
         return distance
 
     def douglas_peucker(
@@ -266,7 +266,7 @@ def simplify_geometry(
 
             return geometry
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 # An outline in full detail is still an outline
         # If simplification fails, return the original geometry with just precision reduction
         print(
             f"Warning: Simplification failed for geometry type {geometry.get('type', 'unknown')}: {e}"
@@ -327,7 +327,7 @@ def simplify_geojson_features(
 
     for feature in features:
         simplified_feature = feature.copy()
-        if "geometry" in feature and feature["geometry"]:
+        if feature.get("geometry"):
             simplified_feature["geometry"] = simplify_geometry(
                 feature["geometry"], tolerance, precision
             )
@@ -410,7 +410,7 @@ def find_basin_files(basin_name: str, regional_dir: str) -> list[str]:
     return []
 
 
-def ensure_geojson_exists(file_path: str) -> Optional[str]:
+def ensure_geojson_exists(file_path: str) -> str | None:
     """
     Ensure a GeoJSON file exists and return its path.
 
@@ -476,7 +476,7 @@ def combine_geojson_files(
         combine_geojson_inline(
             geojson_files, output_path, simplify, tolerance, precision
         )
-    except Exception as e:  # noqa: BLE001 # Re-raise as RuntimeError for consistent error handling
+    except Exception as e:  # Re-raise as RuntimeError for consistent error handling
         raise RuntimeError(f"Error combining GeoJSON files: {e}") from e
 
 
@@ -498,15 +498,17 @@ def compress_geojson(geojson_path: str) -> None:
 
     print(f"Compressing {geojson_path} to {compressed_path}")
     try:
-        with open(geojson_path, "rb") as f_in:
-            with gzip.open(compressed_path, "wb") as f_out:
-                f_out.writelines(f_in)
+        with (
+            open(geojson_path, "rb") as f_in,
+            gzip.open(compressed_path, "wb") as f_out,
+        ):
+            f_out.writelines(f_in)
         print(f"Successfully created {compressed_path}")
 
         # Delete the original GeoJSON file after successful compression
         Path(geojson_path).unlink()
         print(f"Deleted original file {geojson_path}")
-    except Exception as e:  # noqa: BLE001 # Re-raise as RuntimeError for consistent error handling
+    except Exception as e:  # Re-raise as RuntimeError for consistent error handling
         raise RuntimeError(f"Error compressing {geojson_path}: {e}") from e
 
 
@@ -610,7 +612,7 @@ def process_model_version(
 
 
 def main(
-    velocity_modelling_path: Optional[str] = None,
+    velocity_modelling_path: str | None = None,
     simplify: bool = True,
     tolerance: float = 0.001,
     precision: int = 5,
@@ -1143,7 +1145,7 @@ def compare_cmd(file1_path: str, file2_path: str) -> None:
 
 @app.command("generate")
 def generate_cmd(
-    path: Optional[str] = typer.Option(
+    path: str | None = typer.Option(
         None,
         "--path",
         "-p",
@@ -1195,7 +1197,7 @@ def compare_command(
 
 @app.callback(invoke_without_command=True, no_args_is_help=True)
 def main_callback(
-    version: Optional[bool] = typer.Option(
+    version: bool | None = typer.Option(
         None, "--version", "-v", help="Show version and exit"
     ),
 ):

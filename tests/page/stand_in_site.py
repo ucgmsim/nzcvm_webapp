@@ -46,7 +46,7 @@ class StandInSite:
                 self.reply(status, json.dumps(value).encode(), "application/json")
 
             def do_GET(self) -> None:
-                path = self.path.lstrip("/") or "index.html"
+                path = self.path.partition("?")[0].lstrip("/") or "index.html"
                 if path == "model-versions/list":
                     self.reply_json(200, {"model_versions": site.model_versions()})
                 elif path.startswith("geojson/"):
@@ -77,6 +77,9 @@ class StandInSite:
                     self.reply_json(200, {"state": answer})
 
             def do_POST(self) -> None:
+                if self.path != "/run-nzcvm/start":
+                    self.reply(404, b"", "text/plain")
+                    return
                 length = int(self.headers["Content-Length"])
                 site.requests.append(json.loads(self.rfile.read(length)))
                 self.reply_json(202, {"id": RUN_ID})

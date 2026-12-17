@@ -7,7 +7,9 @@
     <title>NZCVM web app</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://cdn.jsdelivr.net/npm/papaparse@5.5.2/papaparse.min.js"></script>
-    <link rel="stylesheet" href="css/styles.css" />
+    <!-- The image's build replaces "dev" with a checksum of the scripts and styles, so
+         that browsers and proxies do not use copies from an earlier release. -->
+    <link rel="stylesheet" href="css/styles.css?v=dev" />
 </head>
 
 <body>
@@ -124,13 +126,13 @@
         <div id="status-message" style="margin-top: 10px; font-weight: bold;"></div>
     </div>
 
-    <script src="js/utils.js" defer></script>
-    <script type="module" src="js/mapSetup.js"></script>
-    <script src="js/rectangleControls.js" defer></script>
-    <script src="js/formHandler.js" defer></script>
-    <script src="js/geojsonHandler.js" defer></script>
-    <script src="js/locationUpload.js" defer></script>
-    <script src="js/apiClient.js" defer></script>
+    <script src="js/utils.js?v=dev" defer></script>
+    <script type="module" src="js/mapSetup.js?v=dev"></script>
+    <script src="js/rectangleControls.js?v=dev" defer></script>
+    <script src="js/formHandler.js?v=dev" defer></script>
+    <script src="js/geojsonHandler.js?v=dev" defer></script>
+    <script src="js/locationUpload.js?v=dev" defer></script>
+    <script src="js/apiClient.js?v=dev" defer></script>
 </body>
 
 </html>

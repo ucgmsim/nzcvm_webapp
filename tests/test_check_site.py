@@ -31,6 +31,13 @@ def model_list(*versions: str) -> bytes:
     return json.dumps({"model_versions": entries}).encode()
 
 
+def zipped(compression: int) -> bytes:
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", compression) as archive:
+        archive.writestr("velocity_model.h5", b"model")
+    return stream.getvalue()
+
+
 class Site:
     """A small copy of the app, served below /nzcvm_webapp/ like the real one."""
 
@@ -44,30 +51,42 @@ class Site:
             "geojson/2p08_basins.geojson": outline("2p08"),
         }
         self.requests: list[dict] = []
+        # What the checks on a run get, in order. None: the release of before,
+        # which answers the request itself with the model.
+        self.states: list[str | int] | None = None
         site = self
 
         class Handler(BaseHTTPRequestHandler):
-            def reply(self, body: bytes | None) -> None:
+            def reply(self, body: bytes | None, status: int = 200) -> None:
                 # Cloudflare, in front of the real site, refuses this client.
                 if self.headers["User-Agent"].startswith("Python-urllib"):
                     self.send_error(403)
                     return
-                self.send_response(404 if body is None else 200)
+                self.send_response(404 if body is None else status)
                 self.end_headers()
                 self.wfile.write(body or b"not found")
 
             def do_GET(self) -> None:
-                self.reply(site.files.get(self.path.removeprefix("/nzcvm_webapp/")))
+                path = self.path.removeprefix("/nzcvm_webapp/")
+                if path == "run-nzcvm/some-id":
+                    answer = site.states.pop(0)
+                    failed = isinstance(answer, int)
+                    body = b"" if failed else json.dumps({"state": answer}).encode()
+                    self.reply(body, answer if failed else 200)
+                elif path == "run-nzcvm/some-id/download":
+                    self.reply(zipped(zipfile.ZIP_DEFLATED))
+                else:
+                    self.reply(site.files.get(path))
 
             def do_POST(self) -> None:
                 length = int(self.headers["Content-Length"])
                 site.requests.append(json.loads(self.rfile.read(length)))
-                stream = io.BytesIO()
-                # The app's zips use LZMA.
-                with zipfile.ZipFile(stream, "w", zipfile.ZIP_LZMA) as archive:
-                    archive.writestr("velocity_model.h5", b"model")
-                known = self.path == "/nzcvm_webapp/run-nzcvm"
-                self.reply(stream.getvalue() if known else None)
+                if self.path != "/nzcvm_webapp/run-nzcvm":
+                    self.reply(None)
+                elif site.states is None:
+                    self.reply(zipped(zipfile.ZIP_LZMA))
+                else:
+                    self.reply(b'{"id": "some-id"}', 202)
 
             def log_message(self, *args: object) -> None:
                 pass
@@ -161,6 +180,26 @@ def test_model_is_requested_and_extracted(site: Site, tmp_path: Path):
     assert (tmp_path / "model/velocity_model.h5").read_bytes() == b"model"
     (request,) = site.requests
     assert request["MODEL_VERSION"] == "2.09"
+
+
+def test_model_of_a_background_run_is_followed_to_its_zip(site: Site, tmp_path: Path):
+    site.states = ["queued", 524, "running", "done"]
+    size = ["--version", "3p01_EP2020", "--extent", "90", "--depth", "30"]
+    result = check("model", site.url, tmp_path / "model", "--every", "0", *size)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "model/velocity_model.h5").read_bytes() == b"model"
+    (request,) = site.requests
+    assert request["MODEL_VERSION"] == "3.01_EP2020"
+    assert (request["EXTENT_X"], request["EXTENT_Y"]) == (90, 90)
+    assert request["EXTENT_ZMAX"] == 30
+
+
+def test_failed_run_is_reported(site: Site, tmp_path: Path):
+    site.states = ["running", "failed"]
+    result = check("model", site.url, tmp_path / "model", "--every", "0")
+    assert result.returncode == 1
+    assert "failed" in result.stdout
+    assert not (tmp_path / "model").exists()
 
 
 def write_model(folder: Path, **changes: np.ndarray | None) -> Path:

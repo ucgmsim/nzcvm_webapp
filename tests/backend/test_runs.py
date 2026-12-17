@@ -79,7 +79,7 @@ class Runs:
         (self.control / "hold").unlink(missing_ok=True)
 
     def start(self) -> str:
-        response = self.client.post("/run-nzcvm", json=REQUEST)
+        response = self.client.post("/run-nzcvm/start", json=REQUEST)
         assert response.status_code == 202, response.text
         return response.get_json()["id"]
 
@@ -128,6 +128,23 @@ def test_request_returns_at_once_and_the_model_follows(runs: Runs):
         assert b"ORIGIN_LAT=-43.4776" in archive.read("nzcvm.cfg")
         # LZMA, which the app used before, cannot be opened with unzip.
         assert {i.compress_type for i in archive.infolist()} == {zipfile.ZIP_DEFLATED}
+
+
+def test_old_address_still_answers_with_the_model(runs: Runs):
+    """Pages from before release 20261219 stay open or in caches, for a while."""
+    response = runs.client.post("/run-nzcvm", json=REQUEST)
+    assert response.status_code == 200
+    # What the old page looks for before it saves the answer.
+    assert "application/zip" in response.headers["Content-Type"]
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        assert "velocity_model.h5" in archive.namelist()
+
+
+def test_old_address_reports_a_failure(runs: Runs):
+    runs.engine_does("fail")
+    response = runs.client.post("/run-nzcvm", json=REQUEST)
+    assert response.status_code == 500
+    assert response.is_json
 
 
 def test_third_run_waits_for_a_place(runs: Runs):
@@ -235,9 +252,10 @@ def test_old_finished_runs_are_removed(runs: Runs, monkeypatch: pytest.MonkeyPat
 
 def test_missing_field_is_refused(runs: Runs):
     incomplete = {key: value for key, value in REQUEST.items() if key != "EXTENT_X"}
-    response = runs.client.post("/run-nzcvm", json=incomplete)
-    assert response.status_code == 400
-    assert "EXTENT_X" in response.text
+    for address in ("/run-nzcvm/start", "/run-nzcvm"):
+        response = runs.client.post(address, json=incomplete)
+        assert response.status_code == 400
+        assert "EXTENT_X" in response.text
     assert list(runs.scratch.iterdir()) == []
 
 

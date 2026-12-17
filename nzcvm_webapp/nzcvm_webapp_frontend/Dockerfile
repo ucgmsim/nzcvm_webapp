@@ -13,6 +13,12 @@ COPY ../../index.html /usr/share/nginx/html/
 COPY ../../css /usr/share/nginx/html/css
 COPY ../../js /usr/share/nginx/html/js
 
+# Cloudflare and browsers keep scripts and styles for hours. A name that changes
+# with their contents makes sure that a new page gets its own.
+RUN version=$(cat /usr/share/nginx/html/js/* /usr/share/nginx/html/css/* | sha256sum | cut -c1-12) \
+    && sed -i "s/?v=dev\"/?v=$version\"/" /usr/share/nginx/html/index.html \
+    && ! grep -q '?v=dev"' /usr/share/nginx/html/index.html
+
 # Expose port 80 (Nginx default)
 EXPOSE 80
 
