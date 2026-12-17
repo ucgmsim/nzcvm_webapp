@@ -1,0 +1,13 @@
+# What the backend image installs. After a change here or in requirements.txt,
+# lock it again from the repo's root:
+#
+#   uv pip compile --generate-hashes --only-binary :all: --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_36 \
+#     nzcvm_webapp/nzcvm_webapp_backend/requirements-image.in \
+#     -o nzcvm_webapp/nzcvm_webapp_backend/requirements.lock
+-r ../../requirements.txt
+# Serves the app. It is not in requirements.txt because the code never imports
+# it, and deptry would report it.
+gunicorn>=20.0
+# velocity-modelling 2026.10.2 needs this extra but does not ask for it.
+qcore-utils[cli]

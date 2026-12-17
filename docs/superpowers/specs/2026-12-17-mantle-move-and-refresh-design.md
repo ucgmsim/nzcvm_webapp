@@ -3,12 +3,14 @@
 Design, 17 December 2026. Status: approved by Andrew on 17 December 2026,
 together with the plan for release 1.
 
+Release 2's plan was approved by Andrew on 17 December 2026 and is being built.
+
 Release 1 was installed by Andrew on 17 December 2026 at 20:13 NZDT, as release
 20261218. Checked afterwards: the service is active, no process of the app has
 the old drive mounted, the public site is equal to the copy saved before the
 move, and a small model is bit-identical to the reference. To go back:
 `sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261218/rollback-public.sh`.
-Releases 2 and 3 have not been started.
+Release 3 has not been started.
 
 ## Why
 

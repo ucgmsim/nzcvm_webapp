@@ -1,12 +1,14 @@
 #!/bin/sh
 
-# Generate outlines for all model versions as simplified geojson
-# This needs to be run in this startup script rather than when building the Docker image
-# because it requires the nzcvm_data directory which is only mounted as a volume when
-# the container is started.
+# Make the simplified outlines of every model version that the data supports.
+# A version without an outline file is not offered. The app starts even if one
+# version fails, so that the others can be used.
 echo "Generating model outlines..."
-python generate_model_outlines.py generate --tolerance 0.02 --precision 3 --path /usr/local/lib/python3.12/site-packages/velocity_modelling/
+python -m nzcvm_webapp.nzcvm_webapp_backend.generate_model_outlines generate \
+    --tolerance 0.02 --precision 3 --output "$NZCVM_OUTLINES_DIR"
 
-# Start the application
+# The workers have threads because a plain worker that sends a large model to a
+# slow connection looks stuck, and would be killed at the time limit.
 echo "Starting gunicorn..."
-exec gunicorn --bind 0.0.0.0:5000 --workers 2 --timeout 3600 nzcvm_webapp.nzcvm_webapp_backend.app:app
+exec gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 120 \
+    nzcvm_webapp.nzcvm_webapp_backend.app:app

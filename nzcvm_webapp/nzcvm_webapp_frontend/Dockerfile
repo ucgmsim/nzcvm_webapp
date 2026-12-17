@@ -1,5 +1,5 @@
 # Use the official Nginx image based on Alpine Linux
-FROM nginx:alpine
+FROM nginx:1.29-alpine
 
 # Remove the default Nginx configuration file
 RUN rm /etc/nginx/conf.d/default.conf

@@ -1,0 +1,7 @@
+*
+!nzcvm_webapp/
+!index.html
+!css/
+!js/
+**/__pycache__/
+nzcvm_webapp/generated_basin_geojsons/
