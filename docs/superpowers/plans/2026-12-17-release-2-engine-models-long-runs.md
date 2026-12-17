@@ -61,9 +61,9 @@
 **Interfaces:**
 - Produces: image settings `NZCVM_DATA_ROOT=/app/nzcvm_data`, `NZCVM_OUTLINES_DIR=/app/outlines`, working folder `/app`, app package at `/app/nzcvm_webapp`, port 5000.
 
-- [ ] **Step 1: Write the requirement lists.** `requirements.txt`: `Flask>=2.0`, `Flask-CORS>=3.0`, `typer>=0.7.0`, `PyYAML>=6.0`, `velocity-modelling==2026.10.2`. `requirements-image.in`: `-r ../../requirements.txt`, `gunicorn>=20.0`, `qcore-utils[cli]`, with a comment on each of the last two saying why it is there (gunicorn is not a dependency of the package; the engine uses the extra without asking for it).
+- [x] **Step 1: Write the requirement lists.** `requirements.txt`: `Flask>=2.0`, `Flask-CORS>=3.0`, `typer>=0.7.0`, `PyYAML>=6.0`, `velocity-modelling==2026.10.2`. `requirements-image.in`: `-r ../../requirements.txt`, `gunicorn>=20.0`, `qcore-utils[cli]`, with a comment on each of the last two saying why it is there (gunicorn is not a dependency of the package; the engine uses the extra without asking for it).
 
-- [ ] **Step 2: Lock them**
+- [x] **Step 2: Lock them**
 
 ```bash
 uv pip compile --generate-hashes --only-binary :all: --python-version 3.12 \
@@ -74,9 +74,9 @@ uv pip compile --generate-hashes --only-binary :all: --python-version 3.12 \
 
 Expected: exit 0, about 75 packages, among them `docstring-parser`.
 
-- [ ] **Step 3: Write the Dockerfile.** `FROM python:3.12-slim-bookworm@sha256:<the digest docker pull reports>`. One stage: nothing is compiled, so a second one would save nothing. Copy the lock and run `pip install --no-cache-dir --require-hashes --only-binary :all: -r`, then copy `nzcvm_webapp/`. `startup.sh` creates `NZCVM_OUTLINES_DIR`, generates the outlines into it (Task 2's `--output`), then `exec`s gunicorn with `--workers 2 --threads 4 --timeout 120`. The threads matter: a plain worker that sends a large file to a slow connection counts as stuck and is killed at the time limit. Frontend: `FROM nginx:1.29-alpine`. `.dockerignore`: everything except `nzcvm_webapp/`, `index.html`, `css/` and `js/`.
+- [x] **Step 3: Write the Dockerfile.** `FROM python:3.12-slim-bookworm@sha256:<the digest docker pull reports>`. One stage: nothing is compiled, so a second one would save nothing. Copy the lock and run `pip install --no-cache-dir --require-hashes --only-binary :all: -r`, then copy `nzcvm_webapp/`. `startup.sh` creates `NZCVM_OUTLINES_DIR`, generates the outlines into it (Task 2's `--output`), then `exec`s gunicorn with `--workers 2 --threads 4 --timeout 120`. The threads matter: a plain worker that sends a large file to a slow connection counts as stuck and is killed at the time limit. Frontend: `FROM nginx:1.29-alpine`. `.dockerignore`: everything except `nzcvm_webapp/`, `index.html`, `css/` and `js/`.
 
-- [ ] **Step 4: Build and check**
+- [x] **Step 4: Build and check**
 
 ```bash
 docker build -t nzcvm-backend:dev -f nzcvm_webapp/nzcvm_webapp_backend/Dockerfile .
@@ -85,7 +85,7 @@ docker run --rm nzcvm-backend:dev sh -c 'generate_3d_model --help >/dev/null && 
 
 Expected: a `timeout (GNU coreutils)` line and exit 0.
 
-- [ ] **Step 5: Commit** — `git commit -m "Build the backend on slim Debian with locked packages"`
+- [x] **Step 5: Commit** — `git commit -m "Build the backend on slim Debian with locked packages"`
 
 ---
 
@@ -101,7 +101,7 @@ Expected: a `timeout (GNU coreutils)` line and exit 0.
 - Produces: each entry of `model-versions/list` gains `"default": bool`; its other keys are unchanged.
 - Produces: generator option `--output DIR`, required; `--path` now defaults to the installed package.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 NINE = ["3p01_EP2020", "3p01_EP2010", "2p09", "2p09_no_basin", "2p08", "2p07", "2p06", "2p03", "2p02"]
@@ -123,13 +123,13 @@ def test_installed_engine_has_exactly_these_versions():
     assert {p.stem for p in MODEL_VERSIONS_ROOT.glob("*.yaml")} == {*NINE, "3p01_EP2025"}
 ```
 
-- [ ] **Step 2: Run them; expect failures** because `model_versions` does not exist.
+- [x] **Step 2: Run them; expect failures** because `model_versions` does not exist.
 
-- [ ] **Step 3: Implement.** Order: higher version first; within a version, the plain one first, then the descriptors in reverse alphabetical order. `missing_tomography` compares the definition's `tomography` names with the registry's; `main` reads `NZCVM_DATA_ROOT/nzcvm_registry.yaml` once. The list endpoint keeps listing a version only if its outline file exists, so leaving out the file leaves out the version.
+- [x] **Step 3: Implement.** Order: higher version first; within a version, the plain one first, then the descriptors in reverse alphabetical order. `missing_tomography` compares the definition's `tomography` names with the registry's; `main` reads `NZCVM_DATA_ROOT/nzcvm_registry.yaml` once. The list endpoint keeps listing a version only if its outline file exists, so leaving out the file leaves out the version.
 
-- [ ] **Step 4: Run the tests and lint; expect all to pass**
+- [x] **Step 4: Run the tests and lint; expect all to pass**
 
-- [ ] **Step 5: Commit** — `git commit -m "List every model version that the data supports"`
+- [x] **Step 5: Commit** — `git commit -m "List every model version that the data supports"`
 
 ---
 
@@ -160,7 +160,7 @@ os.close(fd)
 
 `run_model.py` waits for one of `NZCVM_MAX_RUNS` lock files `<scratch>/place-<n>`, trying each every second; touches `started`; runs `timeout --kill-after=10 <limit> generate_3d_model <folder>/nzcvm.cfg --out-dir <folder>/nzcvm_output --output-format HDF5 --np 2`; copies `nzcvm.cfg` into the output; zips to `nzcvm_output.zip.partial`; renames it; removes `nzcvm_output`. Any failure writes the reason to `failed` and removes `nzcvm_output`. (Tried on 17 December 2026: the time limit leaves no engine process behind, and the command's model is bit-identical to the app's.)
 
-- [ ] **Step 1: Write the failing tests.** A stand-in `generate_3d_model` at the front of PATH writes an output file, or sleeps, fails or kills its parent, as a key in the config says. Everything else is real: processes, locks and Flask's test client.
+- [x] **Step 1: Write the failing tests.** A stand-in `generate_3d_model` at the front of PATH writes an output file, or sleeps, fails or kills its parent, as a key in the config says. Everything else is real: processes, locks and Flask's test client.
 
 ```python
 def test_request_returns_at_once_and_the_model_follows(client):
@@ -184,13 +184,13 @@ def test_output_folder_exists_only_while_a_run_is_unfinished(client): ...queued,
 def test_missing_field_is_refused(client): ...400 naming the field, and no folder is made
 ```
 
-- [ ] **Step 2: Run them; expect failures** because `runs` does not exist.
+- [x] **Step 2: Run them; expect failures** because `runs` does not exist.
 
-- [ ] **Step 3: Implement.** `remove_old` runs at each request and removes finished or failed runs older than the limit, judged by the folder's `lock` being free. The engine's output goes to the container's log, as now.
+- [x] **Step 3: Implement.** `remove_old` runs at each request and removes finished or failed runs older than the limit, judged by the folder's `lock` being free. The engine's output goes to the container's log, as now.
 
-- [ ] **Step 4: Run the tests and lint; expect all to pass**
+- [x] **Step 4: Run the tests and lint; expect all to pass**
 
-- [ ] **Step 5: Commit** — `git commit -m "Generate models in the background so that long runs arrive"`
+- [x] **Step 5: Commit** — `git commit -m "Generate models in the background so that long runs arrive"`
 
 ---
 
@@ -204,7 +204,7 @@ def test_missing_field_is_refused(client): ...400 naming the field, and no folde
 - Consumes: the list's `default` key (Task 2) and the three `run-nzcvm` addresses (Task 3).
 - Produces: fixture `page`, the real page opened in Chrome (`channel="chrome"`) from a small stand-in server whose answers a test can set; used again by `check_page.py` in Task 6.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_default_version_is_selected_though_it_is_not_first(page):
@@ -226,13 +226,13 @@ def test_version_without_basins_draws_no_outlines(page): ...and raises no error
 def test_page_loads_without_script_errors(page): ...
 ```
 
-- [ ] **Step 2: Run them; expect failures** (the default, label, long-run and grid tests; the upload and refusal tests should pass already, as they describe what must not change).
+- [x] **Step 2: Run them; expect failures** (the default, label, long-run and grid tests; the upload and refusal tests should pass already, as they describe what must not change).
 
-- [ ] **Step 3: Implement.** Check every 5 s (the tests set `window.NZCVM_CHECK_INTERVAL_MS`), starting with the first answer to the request. Only an answer of `failed` or 404 ends the wait, or 60 s without any usable answer. The countdown starts when the state becomes `running`. The download is a plain link to `run-nzcvm/<id>/download`, so the browser streams it and need not hold it in memory. Imports: `https://esm.sh/leaflet@1.9.4` and `https://esm.sh/leaflet-auto-graticule@2.0.0?deps=leaflet@1.9.4`.
+- [x] **Step 3: Implement.** Check every 5 s (the tests set `window.NZCVM_CHECK_INTERVAL_MS`), starting with the first answer to the request. Only an answer of `failed` or 404 ends the wait, or 60 s without any usable answer. The countdown starts when the state becomes `running`. The download is a plain link to `run-nzcvm/<id>/download`, so the browser streams it and need not hold it in memory. Imports: `https://esm.sh/leaflet@1.9.4` and `https://esm.sh/leaflet-auto-graticule@2.0.0?deps=leaflet@1.9.4`.
 
-- [ ] **Step 4: Run the tests; expect all to pass**
+- [x] **Step 4: Run the tests; expect all to pass**
 
-- [ ] **Step 5: Commit** — `git commit -m "Make the page wait for long models and start with 2.09"`
+- [x] **Step 5: Commit** — `git commit -m "Make the page wait for long models and start with 2.09"`
 
 ---
 
@@ -250,7 +250,7 @@ def test_page_loads_without_script_errors(page): ...
 - Produces: `make-bundle.sh RELEASE_ID DEST` adds `images.tar.gz`, from `docker save` of the two pinned IDs, and refuses if either is missing from the local Docker.
 - Produces: `install-public.sh [--check]` and `rollback-public.sh`, as release 1's but between two releases. The installer keeps `images.tar.gz` in the release folder, so the images can be loaded again.
 
-- [ ] **Step 1: Write the failing tests.** The fake server starts with release 20261218 live and the two `-pre-move` containers stopped. Keep every test of release 1 that still has a meaning, adapted: `--check` changes nothing; refusals for a damaged bundle, wrong or extra data, an unmounted drive, the wrong host or user; a failed, interrupted or disconnected switch returns to the previous release; a failed return is the last thing said; a second install reports "already installed"; scripts work from a folder the service's account cannot enter. New:
+- [x] **Step 1: Write the failing tests.** The fake server starts with release 20261218 live and the two `-pre-move` containers stopped. Keep every test of release 1 that still has a meaning, adapted: `--check` changes nothing; refusals for a damaged bundle, wrong or extra data, an unmounted drive, the wrong host or user; a failed, interrupted or disconnected switch returns to the previous release; a failed return is the last thing said; a second install reports "already installed"; scripts work from a folder the service's account cannot enter. New:
 
 ```python
 def test_install_replaces_the_previous_release(mantle):
@@ -270,20 +270,20 @@ def test_trial_does_not_empty_scratch(mantle): ...the live release's runs are st
 def test_rollback_returns_to_the_previous_release(mantle): ...and works from every partial state
 ```
 
-- [ ] **Step 2: Run them; expect failures**
+- [x] **Step 2: Run them; expect failures**
 
-- [ ] **Step 3: Implement.** Changes from release 1's scripts:
+- [x] **Step 3: Implement.** Changes from release 1's scripts:
   - `prepare` empties `scratch/` after `compose down`; `trial` never does. `container-service.sh` sets `NZCVM_WEBAPP_SCRATCH_DIR`.
   - The installer requires the installed unit to equal `releases/20261218/nzcvm_webapp.service`, that service active, and both containers on that release's images. It needs 3 GiB free on `/home` if images must be loaded.
   - The check for a running model: `docker exec nzcvm_webapp_backend sh -c 'find "${NZCVM_SCRATCH_DIR:-/tmp}" -mindepth 2 -maxdepth 2 -name nzcvm_output -mmin -130'`. A failure to ask is a refusal, as now.
   - The switch: `systemctl stop`, replace the unit in one step, `daemon-reload`, `reset-failed`, `start`, then the same last checks as release 1.
   - The rollback: `daemon-reload`, `stop`, the previous release's unit, `daemon-reload`, `reset-failed`, `start`, then active, healthy on that release's images, and answering on port 8888.
 
-- [ ] **Step 4: Make the data manifest** from a fresh copy, as in release 1. Expected: 389 lines, matching the copy fetched on 17 December 2026.
+- [x] **Step 4: Make the data manifest** from a fresh copy, as in release 1. Expected: 389 lines, matching the copy fetched on 17 December 2026.
 
-- [ ] **Step 5: Run the tests and lint; expect all to pass.** Then break each new check once, by hand, and confirm that a test fails.
+- [x] **Step 5: Run the tests and lint; expect all to pass.** Then break each new check once, by hand, and confirm that a test fails.
 
-- [ ] **Step 6: Commit** — `git commit -m "Make the release scripts replace one release with the next"`
+- [x] **Step 6: Commit** — `git commit -m "Make the release scripts replace one release with the next"`
 
 ---
 
@@ -296,11 +296,11 @@ def test_rollback_returns_to_the_previous_release(mantle): ...and works from eve
 **Interfaces:**
 - Produces: `check_site.py model URL DIR [--version V]`; `check_page.py URL` (opens the real page, checks the list, default, label, outlines and upload panel, generates a small model with the button, and runs `unzip -t` on the download); `preview_release.sh RELEASE_ID DATA_DIR`, printing `PASS` last.
 
-- [ ] **Step 1: Write the failing tests** for `check_site.py` against the stand-in server: a 202 answer is followed to its zip; a `failed` run exits 1; the old kind of answer still works.
+- [x] **Step 1: Write the failing tests** for `check_site.py` against the stand-in server: a 202 answer is followed to its zip; a `failed` run exits 1; the old kind of answer still works.
 
-- [ ] **Step 2: Implement `check_site.py` and `check_page.py`; run the tests**
+- [x] **Step 2: Implement `check_site.py` and `check_page.py`; run the tests**
 
-- [ ] **Step 3: Write `preview_release.sh`.** It starts the images named in the release's `deployment.env` as project `nzcvm_webapp_preview` on `127.0.0.1:18889`, with the data read-only, and checks:
+- [x] **Step 3: Write `preview_release.sh`.** It starts the images named in the release's `deployment.env` as project `nzcvm_webapp_preview` on `127.0.0.1:18889`, with the data read-only, and checks:
   1. `check_site.py save` works, and the list equals `NZCVM_WEBAPP_MODEL_VERSIONS`.
   2. Every outline file but `2p09_no_basin`'s has features. The log leaves out `3p01_EP2025` with its reason, and has no "Could not find GeoJSON" line.
   3. A small model for each of the nine versions has the shape 25 x 50 x 50 and no NaN.
@@ -310,7 +310,7 @@ def test_rollback_returns_to_the_previous_release(mantle): ...and works from eve
   7. Three runs at once: two run, one is queued, all three arrive.
   8. A 16 MB download held to 100 KB/s, which takes longer than gunicorn's 120 s limit, arrives whole, and nginx writes no temporary file for it.
 
-- [ ] **Step 4: Build both images, write their IDs into `deployment.env`, and run the preview**
+- [x] **Step 4: Build both images, write their IDs into `deployment.env`, and run the preview**
 
 ```bash
 tests/live/preview_release.sh 20261219 "$SCRATCH/nzcvm_data-c547c43"
@@ -318,9 +318,9 @@ tests/live/preview_release.sh 20261219 "$SCRATCH/nzcvm_data-c547c43"
 
 Expected last line: `PASS`. If a version cannot be produced, stop and tell Andrew. If the app code changes after this, build, pin and preview again.
 
-- [ ] **Step 5: Time it.** Generate 2.5 million points (90 x 90 x 20 km at 0.4 km) with 2.09 in the new images. Expected: within 10 % of the 110 s measured on 17 December 2026; otherwise scale 4.9e-5 and repeat steps 4 and 5.
+- [x] **Step 5: Time it.** Generate 2.5 million points (90 x 90 x 20 km at 0.4 km) with 2.09 in the new images. Expected: within 10 % of the 110 s measured on 17 December 2026; otherwise scale 4.9e-5 and repeat steps 4 and 5.
 
-- [ ] **Step 6: Commit** — `git commit -m "Pin release 20261219 and add its preview"`
+- [x] **Step 6: Commit** — `git commit -m "Pin release 20261219 and add its preview"`
 
 ---
 
@@ -329,7 +329,7 @@ Expected last line: `PASS`. If a version cannot be produced, stop and tell Andre
 **Files:**
 - Create: `tests/live/rehearse_update.sh`; delete `tests/live/rehearse_take_over.sh`
 
-- [ ] **Step 1: Write it**, reusing the take-over rehearsal's stand-ins. Release 1 runs first, installed from `git show` of its scripts at the commit that was installed, with its real images. The two new images are removed from the workstation's Docker after the bundle is made, so that loading them is real. Then:
+- [x] **Step 1: Write it**, reusing the take-over rehearsal's stand-ins. Release 1 runs first, installed from `git show` of its scripts at the commit that was installed, with its real images. The two new images are removed from the workstation's Docker after the bundle is made, so that loading them is real. Then:
   1. `--check`, then install; the site lists the nine versions; a small model is delivered; the mounts are exactly the new data (read-only) and `scratch`.
   2. A second install reports "already installed".
   3. `docker kill` of the backend during a run: the service recovers and the run is reported as gone.
@@ -337,18 +337,18 @@ Expected last line: `PASS`. If a version cannot be produced, stop and tell Andre
   5. Install during a run on release 1, and again with an unfinished run on release 2's scripts: refused, and the run completes.
   6. A new service that does not start, and a connection lost during the stop: release 1 is back.
 
-- [ ] **Step 2: Run it with Compose v5.5.0 and v2.35.1.** Expected last line: `PASS`, and no container, network or folder left behind. Put each fault found into the unit tests as well.
+- [x] **Step 2: Run it with Compose v5.5.0 and v2.35.1.** Expected last line: `PASS`, and no container, network or folder left behind. Put each fault found into the unit tests as well.
 
-- [ ] **Step 3: Commit** — `git commit -m "Rehearse the update on real Docker"`
+- [x] **Step 3: Commit** — `git commit -m "Rehearse the update on real Docker"`
 
 ---
 
 ### Task 8: Lint and documentation
 
-- [ ] **Step 1:** Fix the 18 ruff findings in the existing backend files, changing no behaviour, so that CI's ruff check passes. Expected: `uvx ruff check .` reports nothing.
-- [ ] **Step 2:** Update `deploy/mantle/README.md`: building and previewing images, the update procedure, `scratch/`, rolling back to release 20261218, and that a restart of the service ends runs. Update the API and development parts of `readme.md`.
-- [ ] **Step 3:** Run CI's dependency check in a copy without `pyproject.toml`: no new findings.
-- [ ] **Step 4: Commit** — `git commit -m "Fix lint findings and document release 2"`
+- [x] **Step 1:** Fix the 18 ruff findings in the existing backend files, changing no behaviour, so that CI's ruff check passes. Expected: `uvx ruff check .` reports nothing.
+- [x] **Step 2:** Update `deploy/mantle/README.md`: building and previewing images, the update procedure, `scratch/`, rolling back to release 20261218, and that a restart of the service ends runs. Update the API and development parts of `readme.md`.
+- [x] **Step 3:** Run CI's dependency check in a copy without `pyproject.toml`: no new findings.
+- [x] **Step 4: Commit** — `git commit -m "Fix lint findings and document release 2"`
 
 Then one independent review of the whole branch, before Task 9.
 
@@ -358,7 +358,7 @@ Then one independent review of the whole branch, before Task 9.
 
 Stop at the first result that differs from what is expected.
 
-- [ ] **Step 1 (Andrew, Mantle): make room.** Loading the images needs about 2.6 GB for a moment, on a disk with 4.3 GB free. List the app's images first and send the list:
+- [x] **Step 1 (Andrew, Mantle): make room.** Loading the images needs about 2.6 GB for a moment, on a disk with 4.3 GB free. List the app's images first and send the list:
 
 ```bash
 sudo -u nzcvm_webapp docker --host unix:///run/user/1009/docker.sock image ls --all
@@ -366,12 +366,12 @@ sudo -u nzcvm_webapp docker --host unix:///run/user/1009/docker.sock image ls --
 
 The implementer names the unused ones to remove, with the exact command. The images of release 1 stay: they are the way back.
 
-- [ ] **Step 2 (implementer):** save the live site; stage the bundle; fetch the data on Mantle; verify both against their checksums.
-- [ ] **Step 3 (Andrew):** `install-public.sh --check`. Expected: "Every check passed. Nothing was changed."
-- [ ] **Step 4 (Andrew):** at a quiet moment, `install-public.sh`. Expected: ends with the rollback command.
-- [ ] **Step 5 (implementer):** through the public address: the nine versions; a small model equal to the preview's; **a 2.5 million point model, which fails today, is delivered**; `check_page.py` passes. On Mantle: no mount of the old drive, `scratch` on `tank`, the RAID error count still 1023. Compare that model's time with the page's estimate and report the difference.
-- [ ] **Step 6 (Andrew, browser):** generate a model that takes several minutes, with the page's own button.
-- [ ] **Step 7 (implementer):** update the design's status and the project notes. Ask Andrew about pushing the branch and opening a pull request, and about a later clean-up of the `-pre-move` containers.
+- [x] **Step 2 (implementer):** save the live site; stage the bundle; fetch the data on Mantle; verify both against their checksums.
+- [x] **Step 3 (Andrew):** `install-public.sh --check`. Expected: "Every check passed. Nothing was changed."
+- [x] **Step 4 (Andrew):** at a quiet moment, `install-public.sh`. Expected: ends with the rollback command.
+- [x] **Step 5 (implementer):** through the public address: the nine versions; a small model equal to the preview's; **a 2.5 million point model, which fails today, is delivered**; `check_page.py` passes. On Mantle: no mount of the old drive, `scratch` on `tank`, the RAID error count still 1023. Compare that model's time with the page's estimate and report the difference.
+- [x] **Step 6 (Andrew, browser):** generate a model that takes several minutes, with the page's own button.
+- [x] **Step 7 (implementer):** update the design's status and the project notes. Ask Andrew about pushing the branch and opening a pull request, and about a later clean-up of the `-pre-move` containers.
 
 If anything is wrong after step 4, Andrew runs:
 

@@ -3,13 +3,22 @@
 Design, 17 December 2026. Status: approved by Andrew on 17 December 2026,
 together with the plan for release 1.
 
-Release 2's plan was approved by Andrew on 17 December 2026 and is being built.
-
 Release 1 was installed by Andrew on 17 December 2026 at 20:13 NZDT, as release
 20261218. Checked afterwards: the service is active, no process of the app has
 the old drive mounted, the public site is equal to the copy saved before the
 move, and a small model is bit-identical to the reference. To go back:
 `sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261218/rollback-public.sh`.
+
+Release 2 was installed by Andrew on 18 December 2026 at 07:18 NZDT, as release
+20261219. Checked afterwards through the public address: the nine versions are
+listed with 2.09 selected, every file of the page is equal to the reviewed
+image, a small model is bit-identical to the one from the preview, and a model
+of 2.5 million points, which release 1 could not deliver, arrived after 161 s.
+The page had estimated 137 s. On Mantle, no process of the app has the old
+drive mounted. Andrew then generated a larger model with the page's button. To
+go back to release 1:
+`sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261219/rollback-public.sh`.
+
 Release 3 has not been started.
 
 ## Why
