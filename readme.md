@@ -101,32 +101,66 @@ Finally, to start the service, and make the web app publicly available
   * `cd /etc/systemd/system`
   * `sudo systemctl start nzcvm_webapp.service`
 
-## Modifying the `nzcvm_webapp` web app
+## Modifying the web app
 
-If the `nzcvm_webapp` web app has been modified, new container images need to be built
-and pushed to Docker Hub. This can be done with any machine that has Docker. 
-The frontend and backend components of this web app are in separate containers that are
-built according to the Dockerfiles in the frontend and backend folders. The containers
-are configured to work together by the [docker-compose.yml](docker-compose.yml) file 
-in the top level of the repo.
+Run the app on your own computer, with a copy of the data
+([deploy/mantle/fetch-data.sh](deploy/mantle/fetch-data.sh) makes one):
 
-To build the Docker container images, open a terminal and navigate to the top level of
-the `nzcvm_webapp` repo
-  * `cd /location/of/repo/`
-  * `docker compose build`
+```bash
+NZCVM_DATA_DIR=~/nzcvm_data docker compose up --build
+```
 
-To push the newly built container images to Docker Hub, ensure you are logged in to
-our Docker Hub account (earthquakesuc), and then run
-  * `docker compose push`
+Then open <http://localhost:8888>. Run the tests with
 
-## File summaries
+```bash
+uv run --no-project --with-requirements nzcvm_webapp/nzcvm_webapp_backend/requirements.lock \
+    --with pytest --with playwright pytest tests -q
+```
 
-The functions of the following files are summarised below. See the comments in the files for more information.
+The tests of the page need Google Chrome and an internet connection.
 
-- [nzcvm_webapp.service](nzcvm_webapp.service): The systemd service file 
-- [docker-compose.yml](docker-compose.yml): Tells Docker how to run the containers. All `docker compose ...` commands require this file.
-- [nzcvm_webapp_backend/Dockerfile](nzcvm_webapp_backend/Dockerfile): Tells Docker how to build the backend's image
-- [nzcvm_webapp_backend/requirements.txt](nzcvm_webapp_backend/requirements.txt): Required packages for the Python backend app
-- [nzcvm_webapp_frontend/Dockerfile](nzcvm_webapp_frontend/Dockerfile): Tells Docker how to build the frontend's image
-- [nzcvm_webapp_frontend/nginx.conf](nzcvm_webapp_frontend/nginx.conf): Configuration for the frontend's Nginx server.
-- [2p_nginx.config.conf](2p_nginx.config.conf): The location blocks for 2p's Nginx config file to set up the proxy pass to Mantle
+To put a change on Mantle, make a new release as described in
+[deploy/mantle/README.md](deploy/mantle/README.md). Images are no longer delivered
+through Docker Hub.
+
+### Model versions
+
+The list comes from the installed `velocity-modelling` package. A version is
+offered if the data has its tomography and the outlines of its basins; the
+backend's log says why a version was left out. The names, their order and the
+default are in
+[model_versions.py](nzcvm_webapp/nzcvm_webapp_backend/model_versions.py).
+
+To update the engine, change its version in `requirements.txt` and lock the
+packages again. The command is in
+[requirements-image.in](nzcvm_webapp/nzcvm_webapp_backend/requirements-image.in).
+
+### Asking for a model from a script
+
+A model can take much longer than a proxy waits for an answer, so a request only
+starts it.
+
+| Request | Answer |
+| --- | --- |
+| `POST run-nzcvm/start` with the configuration as JSON | `{"id": "..."}` |
+| `GET run-nzcvm/<id>` | `{"state": "queued"}`, `"running"`, `"done"` or `"failed"`; 404 if there is no such run |
+| `GET run-nzcvm/<id>/download` | The zip, once the state is `done` |
+
+Finished models are removed after 24 hours, and all runs end if the service
+restarts. [check_site.py](tests/live/check_site.py) has an example.
+
+`POST run-nzcvm` still answers with the zip itself, for pages and scripts from
+before December 2026. Through the public address it fails for models that take
+longer than about two minutes.
+
+## Where things are
+
+- [index.html](index.html), [js](js), [css](css): the page
+- [nzcvm_webapp/nzcvm_webapp_backend](nzcvm_webapp/nzcvm_webapp_backend): the backend and its image
+  - [app.py](nzcvm_webapp/nzcvm_webapp_backend/app.py): the addresses that the page uses
+  - [runs.py](nzcvm_webapp/nzcvm_webapp_backend/runs.py) and [run_model.py](nzcvm_webapp/nzcvm_webapp_backend/run_model.py): generating models in the background
+  - [generate_model_outlines.py](nzcvm_webapp/nzcvm_webapp_backend/generate_model_outlines.py): the basin outlines on the map
+- [nzcvm_webapp/nzcvm_webapp_frontend](nzcvm_webapp/nzcvm_webapp_frontend): the nginx image that serves the page
+- [docker-compose.yml](docker-compose.yml): runs both on your own computer
+- [deploy/mantle](deploy/mantle): the releases on Mantle
+- [2p_nginx_config.conf](2p_nginx_config.conf): the part of 2p's nginx configuration that passes requests on to Mantle
