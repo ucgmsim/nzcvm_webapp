@@ -120,8 +120,10 @@ function calculateApproxRunTime(totalGridPoints) {
     }
     // The parameters in this approximation formula were derived by fitting a linear
     // model to the run times as a function of the total number of grid points 
-    // for several test runs on Mantle through the web interface.
-    return 10 + totalGridPoints * 6.1e-5;
+    // for several test runs on Mantle through the web interface. The time per point
+    // was then scaled from 6.1e-5 for the faster engine of December 2026, by the
+    // ratio of the two engines' times for model version 2.09, the slowest version.
+    return 10 + totalGridPoints * 4.9e-5;
 }
 
 // Helper function to rotate a point around a center point
