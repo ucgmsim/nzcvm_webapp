@@ -4,14 +4,14 @@ End points for the NZCVM webapp backend.
 
 import logging
 import os
-import tempfile
+import uuid
 from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_file
 from flask_cors import CORS
 from velocity_modelling.constants import MODEL_VERSIONS_ROOT
 
-from nzcvm_webapp.nzcvm_webapp_backend import helpers, model_versions
+from nzcvm_webapp.nzcvm_webapp_backend import model_versions, runs
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for all routes
@@ -186,43 +186,31 @@ def serve_geojson_file(filename: str) -> Response | tuple[Response, int]:
 
 
 @app.route("/run-nzcvm", methods=["POST"])
-def handle_run_nzcvm() -> Response | tuple[Response, int]:
-    """Flask route handler for running the NZCVM process.
+def handle_run_nzcvm() -> tuple[Response, int]:
+    """Start generating a model.
 
-    Receives configuration data as JSON from a POST request. It validates
-    this data, then uses helper functions to create a configuration file,
-    generates the velocity model, and zips the resulting output files.
-    Finally, it sends this zip file back to the client as a downloadable
-    attachment. If any step fails, it returns a JSON error response with an
-    appropriate HTTP status code.
-
-    The request body must be a JSON object containing the necessary
-    configuration parameters for the NZCVM script. Refer to the
-    `required_fields` list within the function for details on mandatory
-    parameters.
+    The request body must be a JSON object with the engine's configuration. See
+    ``required_fields`` for the parameters that it must contain.
 
     Returns
     -------
-    Union[Response, Tuple[Response, int]]
-        A Flask Response object containing the zip file for download,
-        or a JSON error response with an appropriate HTTP status code.
+    tuple[Response, int]
+        The run's ID, as ``{"id": ...}``, with the status 202. Ask for the
+        run's state with it, and download the model when that is "done".
 
     Raises
     ------
     werkzeug.exceptions.HTTPException
         (Specifically 400 BadRequest) If the request is not JSON or if
         required configuration fields are missing.
-        Note: Other exceptions from helper functions are caught and typically
-        result in a 500 Internal Server Error response rather than being
-        raised directly from this handler.
     """
     if not request.is_json:
         abort(400, description="Request must be JSON")
 
     config_data = request.get_json()
-    logger.info("Received config data:", config_data)
+    logger.info("Received config data: %s", config_data)
 
-    # Ensure all fields required by the nzcvm.py script are present
+    # Ensure all fields required by the engine are present
     # Use UPPERCASE keys for consistency with the NZCVM script
     required_fields = [
         "CALL_TYPE",
@@ -250,62 +238,53 @@ def handle_run_nzcvm() -> Response | tuple[Response, int]:
     # Set OUTPUT_DIR to a fixed path - not exposed via API
     config_data["OUTPUT_DIR"] = "/tmp/nzcvm_output"
 
-    # Use temporary directories for isolation and easy cleanup
-    with tempfile.TemporaryDirectory() as temp_dir_str:
-        temp_dir = Path(temp_dir_str)
-        # Put the output directory inside the temp directory of the container
-        output_dir = temp_dir / "nzcvm_output"
-        output_dir.mkdir()  # Ensure output dir exists
+    return jsonify({"id": runs.start(config_data)}), 202
 
-        # Create the config file within the temp directory
-        config_path = helpers.create_config_file(config_data, temp_dir)
 
-        logger.info(
-            f"Attempting to run NZCVM process. Config: {config_path}, Output directory: {output_dir}"
-        )
-        try:
-            helpers.run_nzcvm_process(config_path, output_dir)
-        except Exception as e:  # noqa: BLE001 # Catch-all for unexpected errors in API endpoint
-            logger.error(f"NZCVM process failed: {e}")
-            return (
-                jsonify(
-                    {"error": "NZCVM process failed. Check server logs for details."}
-                ),
-                500,
-            )
+@app.route("/run-nzcvm/<uuid:run_id>", methods=["GET"])
+def run_state(run_id: uuid.UUID) -> tuple[Response, int]:
+    """Say what a run is doing.
 
-        # Check if the output directory has files before zipping
-        if not any(output_dir.iterdir()):
-            logger.warning(
-                f"Output directory '{output_dir}' is empty after process execution."
-            )
-            return (
-                jsonify(
-                    {"error": "NZCVM process completed but produced no output files."}
-                ),
-                500,
-            )
+    Parameters
+    ----------
+    run_id : uuid.UUID
+        The run's ID.
 
-        # Create a copy of the config file the in the output directory so it is
-        # included in the zip file for download
-        _ = helpers.create_config_file(config_data, output_dir)
+    Returns
+    -------
+    tuple[Response, int]
+        ``{"state": ...}`` with "queued", "running", "done" or "failed", or the
+        status 404 if there is no such run. Runs end with the service, and
+        finished ones are removed after a day.
+    """
+    state = runs.state(str(run_id))
+    response = jsonify({"state": state} if state else {"error": "No such run"})
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200 if state else 404
 
-        # Create zip file path within the temp directory
-        zip_filename = "nzcvm_output.zip"
-        zip_path = temp_dir / zip_filename
 
-        try:
-            helpers.zip_output_files(output_dir, zip_path)
-        except Exception as e:  # noqa: BLE001 # Catch-all for unexpected errors in API endpoint
-            logger.error(f"Error during zipping: {e}")
-            return jsonify({"error": f"Failed to zip output files: {e}"}), 500
+@app.route("/run-nzcvm/<uuid:run_id>/download", methods=["GET"])
+def download_run(run_id: uuid.UUID) -> tuple[Response, int]:
+    """Send the zip of a run that is done.
 
-        logger.info(f"Sending zip file: {zip_path}")
+    Parameters
+    ----------
+    run_id : uuid.UUID
+        The run's ID.
 
-        # Send the zip file back to the client
-        return send_file(
-            zip_path,
-            mimetype="application/zip",
-            as_attachment=True,
-            download_name=zip_filename,
-        )
+    Returns
+    -------
+    tuple[Response, int]
+        The zip, or the status 404 if there is none.
+    """
+    zip_path = runs.zip_path(str(run_id))
+    if not zip_path.exists():
+        return jsonify({"error": "No such model"}), 404
+    response = send_file(
+        zip_path,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=runs.download_name(str(run_id)),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response, response.status_code
