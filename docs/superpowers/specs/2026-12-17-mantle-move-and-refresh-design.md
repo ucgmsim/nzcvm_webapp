@@ -31,8 +31,9 @@ that it is good; they are not asking for new features.
 3. Each release is pinned (image IDs, data commit), installed by a reviewed
    script that Andrew runs with sudo, and can be rolled back, following the
    pattern of `nzgd_map` (`~/src/nzgd_map/docker/mantle/`).
-4. The site offers every model version in `velocity_modelling` main, built
-   with the current engine and data.
+4. The site offers every model version in `velocity_modelling` main that can be
+   generated with the current engine and data. On 17 December 2026 that is all
+   but 3.01 EP2025 (see release 2).
 5. Known faults are fixed.
 
 ## Non-goals
@@ -163,8 +164,6 @@ that it is good; they are not asking for new features.
 - `logger.info("Received config data:", config_data)` is a malformed logging
   call.
 - "Min Vs (m/s)" takes km/s (default 0.5).
-- `js/locationUpload.js` is loaded but its page elements do not exist, so it
-  throws on every page load.
 - Display names are title-cased: `3p01_EP2025` would show as "3.01 Ep2025".
 - `leaflet` and `leaflet-auto-graticule` are imported from esm.sh without a
   version.
@@ -330,7 +329,8 @@ Expected outage: about a minute.
 
 - **Backend image.** `python:3.12-slim-bookworm`, built in two stages, with
   `velocity-modelling==2026.10.2` from PyPI and every dependency locked with
-  hashes. No Alpine source builds. The app finds `velocity_modelling`'s
+  hashes. `qcore-utils[cli]` is listed too: the engine needs it but does not ask
+  for it. No Alpine source builds. The app finds `velocity_modelling`'s
   `model_versions` folder from the installed package, not a hard-coded path,
   and writes generated outlines to its own folder, not into `site-packages`.
 - **Frontend image.** As now, with the CDN imports pinned to
@@ -342,20 +342,22 @@ Expected outage: about a minute.
   `docker info` reaches as `arr65`, so the image exported is the one tested.
   Unlike `nzgd_map`'s scripts, these do not use `/var/run/docker.sock` or
   sudo.
-- **Model list.** All ten versions in `velocity_modelling` main, taken from
-  the installed package, not from a list kept in this repo. A version whose
-  definition has no basins is listed and shows no outlines on the map. A
-  version that has basins but whose outlines cannot be built is a fault: it
-  is not listed and the error is logged, and since the preview requires
-  exactly the ten names, a release in that state cannot pass. If any of the
-  ten cannot be produced correctly, release 2 stops and the problem goes to
-  Andrew; a version is not dropped quietly. Names keep the
-  descriptor's capitals and read "3.01 EP2025", "3.01 EP2020", "3.01 EP2010",
-  "2.09", "2.09 no basin", "2.08", "2.07", "2.06", "2.03", "2.02", in that
-  order: newest version first, and within 3.01 the newest tomography first.
-  The first entry, 3.01 EP2025, is the one selected when the page loads.
-- **Min Vs label** corrected to km/s. `locationUpload.js` and its script tag
-  removed.
+- **Model list.** Nine versions, in this order: "3.01 EP2020", "3.01 EP2010",
+  "2.09", "2.09 no basin", "2.08", "2.07", "2.06", "2.03", "2.02". The page
+  starts with 2.09 selected, as now. They are taken from the installed package,
+  not from a list kept in this repo; names keep the descriptor's capitals.
+  - *3.01 EP2025 is left out for now*, as Andrew decided on 17 December 2026. Its
+    tomography is missing from the registry in `nzcvm_data` main since commit
+    `c69d838`, so the engine cannot generate it. Jake Faulkner is being asked to
+    put it right. A version whose tomography the data does not have is not
+    listed, and the reason is logged, so EP2025 appears by itself in a later
+    release with the corrected data.
+  - A version whose definition has no basins is listed and shows no outlines.
+  - The preview requires exactly the nine names. Any other version that cannot
+    be produced stops release 2 and goes to Andrew; none is dropped quietly.
+- **Min Vs label** corrected to km/s. The "Upload Locations" panel stays: an
+  earlier version of this design took `locationUpload.js` for dead code, but it
+  builds its own panel and works (checked on the live page, 17 December 2026).
 - **Zip format.** The download is compressed with Deflate, not LZMA, so that
   Linux's `unzip` and other common tools can open it. Andrew asked for this on
   17 December 2026. The preview checks that `unzip` extracts a download and
@@ -369,7 +371,7 @@ Expected outage: about a minute.
   the one-hour limit err on the safe side.
 - **Checks before export**, by a preview script on the workstation that
   builds both images, runs them with the pinned data and tests over HTTP:
-  the page and its scripts load; the model list is exactly the ten names in
+  the page and its scripts load; the model list is exactly the nine names in
   order; every outline file loads (empty for the no-basin version); a small
   model is generated for every version and each zip holds a readable HDF5
   with the expected grid shape; and for one version the result equals what
@@ -416,8 +418,8 @@ development. `2p_nginx_config.conf` stays as the record of 2p's configuration.
 - One run-time constant for all versions, set from the slowest.
 - A version that cannot be produced correctly stops release 2; it is not
   dropped.
-- The default version becomes 3.01 EP2025, and the list order is as given
-  above. Andrew confirmed the default on 17 December 2026.
+- The list order is as given above. The default stays 2.09 until 3.01 EP2025
+  can be offered, as Andrew decided on 17 December 2026.
 - Left out on purpose: a job queue, moving Docker's storage off the system
   disk, and the unmerged model versions.
 
