@@ -159,6 +159,50 @@ class Mantle:
         (self.data / "nzcvm_registry.yaml").write_text("tomography: []\n")
         return self.release
 
+    def switch_to_release(self) -> Path:
+        """Reach the state that a successful installation leaves."""
+        self.install_release()
+        (self.release / f"previous-{SERVICE}").write_text(OLD_UNIT)
+        self.unit.write_text(NEW_UNIT)
+        kept = {"status": "exited", "restart": "no"}
+        ours = {
+            "health": "healthy",
+            "restart": "no",
+            "label": SERVICE,
+            "project": "nzcvm_webapp_release",
+        }
+        self.update(
+            containers={
+                "nzcvm_webapp_backend-pre-move": {**OLD_BACKEND, **kept},
+                "nzcvm_webapp_frontend-pre-move": {**OLD_FRONTEND, **kept},
+                "nzcvm_webapp_backend": {**OLD_BACKEND, **ours},
+                "nzcvm_webapp_frontend": {**OLD_FRONTEND, **ours},
+            },
+            loaded_unit=NEW_UNIT,
+            service="active",
+        )
+        return self.release
+
+    @property
+    def calls_that_change_anything(self) -> list[list[str]]:
+        reading = {
+            "curl",
+            "hostname",
+            "id",
+            "journalctl",
+            "mountpoint",
+            "sleep",
+            "systemd-analyze",
+        }
+        harmless = ("info", "inspect", "ls", "exec", "df")
+        return [
+            call
+            for call in self.calls
+            if call[0] not in reading | {"sudo"}
+            and not (call[0] == "docker" and any(word in call for word in harmless))
+            and not (call[0] == "systemctl" and call[1] in {"is-active", "show"})
+        ]
+
     def snapshot(self) -> dict:
         """Everything a script could have changed on this server."""
         files = {
