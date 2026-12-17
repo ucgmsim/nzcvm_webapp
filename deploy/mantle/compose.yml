@@ -7,11 +7,19 @@ services:
     restart: "no"
     labels:
       org.quakecore.nzcvm-webapp.service: nzcvm_webapp.service
+    environment:
+      NZCVM_SCRATCH_DIR: /scratch
     volumes:
       - type: bind
         source: ${NZCVM_WEBAPP_DATA_DIR:?}
         target: /app/nzcvm_data
         read_only: true
+        bind:
+          create_host_path: false
+      # Models, while they are generated and until they are downloaded.
+      - type: bind
+        source: ${NZCVM_WEBAPP_SCRATCH_DIR:?}
+        target: /scratch
         bind:
           create_host_path: false
     logging: &logging

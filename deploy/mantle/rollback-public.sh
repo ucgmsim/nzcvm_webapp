@@ -1,85 +1,74 @@
 #!/usr/bin/env bash
-# Return to the containers that ran before the move. Run with sudo on Mantle,
-# or by install-public.sh when a switch fails. It can be run again at any time.
+# Return to the release that this one replaced. Run with sudo on Mantle, or by
+# install-public.sh when a switch fails. It can be run again at any time.
 set -euo pipefail
 [[ $(hostname -s) == mantle && $(id -u) == 0 ]] || {
     echo "Run this rollback with sudo on Mantle." >&2
     exit 1
 }
 rollback_release=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# The caller's folder may be one that the nzcvm_webapp account cannot enter.
-cd /
+
+refuse() {
+    echo "$1" >&2
+    exit 1
+}
+
+rollback_setting() {  # RELEASE_FOLDER NAME
+    (source "$1/deployment.env" && echo "${!2}")
+}
+
+rollback_id=$(rollback_setting "$rollback_release" NZCVM_WEBAPP_PREVIOUS_RELEASE_ID)
+rollback_app="${NZCVM_WEBAPP_TEST_ROOT:-}/mnt/new_data/web_apps/nzcvm_webapp"
+rollback_previous="$rollback_app/releases/$rollback_id"
 rollback_unit="${NZCVM_WEBAPP_TEST_ROOT:-}/etc/systemd/system/nzcvm_webapp.service"
-rollback_previous="$rollback_release/previous-nzcvm_webapp.service"
-rollback_label=org.quakecore.nzcvm-webapp.service
 rollback_docker=(sudo -u nzcvm_webapp docker --host unix:///run/user/1009/docker.sock)
 
-[[ -f "$rollback_previous" ]] || { echo "There is no $rollback_previous to return to." >&2; exit 1; }
+# Everything that the previous release needs, before anything stops.
+[[ -f "$rollback_previous/nzcvm_webapp.service" ]] \
+    || refuse "There is no release $rollback_id to return to."
 if cmp -s -- "$rollback_unit" "$rollback_release/nzcvm_webapp.service"; then
     rollback_unit_is_new=1
-elif cmp -s -- "$rollback_unit" "$rollback_previous"; then
+elif cmp -s -- "$rollback_unit" "$rollback_previous/nzcvm_webapp.service"; then
     rollback_unit_is_new=0
 else
-    echo "The installed nzcvm_webapp.service belongs to neither this release nor the one before it." >&2
-    exit 1
+    refuse "The installed nzcvm_webapp.service belongs to neither this release nor release $rollback_id."
 fi
-
-# Find the old containers. They are the ones without this service's label.
-declare -A rollback_labels=()
-rollback_list=$("${rollback_docker[@]}" container ls --all --format "{{.Names}} {{.Label \"$rollback_label\"}}")
-while read -r name label; do
-    [[ -z "$name" ]] || rollback_labels[$name]=${label:-none}
-done <<< "$rollback_list"
-rollback_renamed=()
-rollback_new_exists=0
-for name in nzcvm_webapp_backend nzcvm_webapp_frontend; do
-    plain=${rollback_labels[$name]:-absent}
-    kept=${rollback_labels[$name-pre-move]:-absent}
-    if [[ "$kept" == none && "$plain" != none ]]; then
-        rollback_renamed+=("$name")
-    elif [[ "$kept" != absent || "$plain" != none ]]; then
-        echo "Cannot tell which container is the old $name; nothing was changed." >&2
-        exit 1
-    fi
-    [[ "$plain" == none || "$plain" == absent ]] || rollback_new_exists=1
+rollback_data="$rollback_app/data/$(rollback_setting "$rollback_previous" NZCVM_WEBAPP_DATA_NAME)"
+[[ -r "$rollback_data/nzcvm_registry.yaml" ]] || refuse "The data of release $rollback_id is not in $rollback_data."
+rollback_backend=$(rollback_setting "$rollback_previous" NZCVM_WEBAPP_BACKEND_IMAGE_ID)
+rollback_frontend=$(rollback_setting "$rollback_previous" NZCVM_WEBAPP_FRONTEND_IMAGE_ID)
+for image in "$rollback_backend" "$rollback_frontend"; do
+    "${rollback_docker[@]}" image inspect --format '{{.Id}}' "$image" > /dev/null 2>&1 \
+        || refuse "Image $image of release $rollback_id is not in Docker any more."
 done
 
+previous_runs() {
+    local template='{{.Image}} {{.State.Status}}'
+    systemctl is-active --quiet nzcvm_webapp.service \
+        && [[ $("${rollback_docker[@]}" container inspect --format "$template" nzcvm_webapp_backend) == "$rollback_backend running" ]] \
+        && [[ $("${rollback_docker[@]}" container inspect --format "$template" nzcvm_webapp_frontend) == "$rollback_frontend running" ]]
+}
+
 if (( rollback_unit_is_new )); then
-    # systemd must act on the new unit: the old one's stop uses the RAID.
-    systemctl daemon-reload
     systemctl stop nzcvm_webapp.service
-fi
-if (( rollback_new_exists )); then
-    sudo -u nzcvm_webapp "$rollback_release/container-service.sh" cleanup
-fi
-if (( rollback_unit_is_new )); then
     # Replace the file in one step: half a unit would belong to no release.
-    install -o root -g root -m 644 "$rollback_previous" "$rollback_unit.new"
+    install -o root -g root -m 644 "$rollback_previous/nzcvm_webapp.service" "$rollback_unit.new"
     mv -T -- "$rollback_unit.new" "$rollback_unit"
 fi
 # Also when the file was already back: an earlier rollback may have stopped here.
 systemctl daemon-reload
-for name in "${rollback_renamed[@]}"; do
-    "${rollback_docker[@]}" rename "$name-pre-move" "$name"
-done
-for name in nzcvm_webapp_frontend nzcvm_webapp_backend; do
-    # A stop that was interrupted goes on in the background, and would end a
-    # container that was "started" meanwhile. Stopping again waits for it.
-    # With the policy already "always", this rollback has been here before.
-    policy=$("${rollback_docker[@]}" container inspect --format '{{.HostConfig.RestartPolicy.Name}}' "$name")
-    if [[ "$policy" != always ]]; then
-        "${rollback_docker[@]}" stop -t 30 "$name" || echo "Could not stop $name; starting it anyway." >&2
-        "${rollback_docker[@]}" update --restart=always "$name"
-    fi
-done
-"${rollback_docker[@]}" start nzcvm_webapp_backend
-"${rollback_docker[@]}" start nzcvm_webapp_frontend
+if ! previous_runs 2>/dev/null; then
+    systemctl reset-failed nzcvm_webapp.service
+    # If a stop is still under way, systemd waits for it and then starts.
+    systemctl start nzcvm_webapp.service
+    previous_runs || refuse "Release $rollback_id was started, but it is not running its own images."
+fi
 
 for (( attempt = 1; ; attempt++ )); do
     if curl --fail --silent --output /dev/null --max-time 10 http://127.0.0.1:8888/model-versions/list; then
         break
     fi
-    (( attempt < 60 )) || { echo "The old containers were started, but the site does not answer." >&2; exit 1; }
+    (( attempt < 60 )) || refuse "Release $rollback_id was started, but the site does not answer."
     sleep 2
 done
-echo "The old containers are serving the site again, with their data on the failing RAID."
+echo "Release $rollback_id is serving the site again."

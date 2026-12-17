@@ -8,6 +8,7 @@ know, or that names the failing RAID, is written to ``violations`` and fails
 the test.
 """
 
+import gzip
 import json
 import os
 import re
@@ -25,7 +26,6 @@ UNIT = Path(ROOT) / "etc/systemd/system/nzcvm_webapp.service"
 SERVICE = "nzcvm_webapp.service"
 LABEL = "org.quakecore.nzcvm-webapp.service"
 RAID = "/mnt/mantle_data"
-MODELS = ["2p09", "2p08", "2p07", "2p03", "2p02"]
 
 
 def load() -> dict:
@@ -63,6 +63,17 @@ def record(argv: list[str]) -> None:
     }
     with (FAKE / "calls.jsonl").open("a") as stream:
         stream.write(json.dumps(entry) + "\n")
+
+
+def is_new(image: str) -> bool:
+    """Tell an image of the release being installed from the previous one's."""
+    return image in load()["new_images"]
+
+
+def make_run(state: dict) -> None:
+    """Leave the folder of an unfinished run where the live release keeps it."""
+    container = state["containers"]["nzcvm_webapp_backend"]
+    (Path(container["scratch"]) / "some-run/nzcvm_output").mkdir(parents=True)
 
 
 def render(template: str, name: str, container: dict) -> str:
@@ -119,8 +130,9 @@ def compose(args: list[str]) -> None:
     if verb == "up":
         if not set(flags) <= {"--no-build", "--abort-on-container-exit", "-d"}:
             violation(f"unknown compose up flags {flags}")
-        if not Path(os.environ["NZCVM_WEBAPP_DATA_DIR"]).is_dir():
-            fail("invalid mount config: bind source path does not exist")
+        for source in ("NZCVM_WEBAPP_DATA_DIR", "NZCVM_WEBAPP_SCRATCH_DIR"):
+            if not Path(os.environ[source]).is_dir():
+                fail("invalid mount config: bind source path does not exist")
         prefix = os.environ.get("NZCVM_WEBAPP_NAME_PREFIX", "")
         trial = prefix == "trial-"
         for part in ("backend", "frontend"):
@@ -139,9 +151,13 @@ def compose(args: list[str]) -> None:
                 "port": os.environ.get("NZCVM_WEBAPP_PUBLISH", "8888")
                 if part == "frontend"
                 else "",
+                "scratch": os.environ["NZCVM_WEBAPP_SCRATCH_DIR"],
+                "models": os.environ["NZCVM_WEBAPP_MODEL_VERSIONS"],
             }
             save(state)
             start_container(state, name)
+        if trial and "model_started_during_trial" in state["faults"]:
+            make_run(state)
         state["trials"] += trial
     elif verb == "stop" and flags in ([], ["--timeout", "30"]):
         for name in ours:
@@ -180,51 +196,30 @@ def docker(args: list[str]) -> None:
             if image not in state["images"]:
                 fail(f"Error response from daemon: No such image: {image}")
             print(image)
+        case ["image", "load"]:
+            loaded = gzip.decompress(sys.stdin.buffer.read()).decode().split()
+            if "another_image_is_loaded" in state["faults"]:
+                loaded = ["sha256:" + "d" * 64]
+            state["images"] += loaded
+            print(*(f"Loaded image ID: {image}" for image in loaded), sep="\n")
         case ["container", "ls", "--all", "--format", template]:
             for name, container in containers.items():
                 print(render(template, name, container))
         case ["container", "inspect", "--format", template, name]:
             print(render(template, name, named(name)))
-        case ["exec", name, "find", "/tmp", *_]:
-            if named(name)["status"] != "running":
+        case ["exec", name, "sh", "-c", script]:
+            container = named(name)
+            if container["status"] != "running":
                 fail(f"container {name} is not running")
             if "exec_fails" in state["faults"]:
                 fail("OCI runtime exec failed: exec failed")
-            if "model_being_generated" in state["faults"] or (
-                "model_started_during_trial" in state["faults"] and state["trials"]
-            ):
-                print("/tmp/tmp3x8/nzcvm_output")
-        case ["update", policy, *names] if policy.startswith("--restart="):
-            for name in names:
-                named(name)["restart"] = policy.removeprefix("--restart=")
-                print(name)
-        case ["stop", "-t", "30", *names]:
-            for name in names:
-                if "docker_stop_fails" in state["faults"] and "backend" in name:
-                    fail(f"cannot stop container: {name}")
-                if "interrupted_during_stop" in state["faults"] and state["trials"]:
-                    # Only the client dies; the daemon carries on stopping.
-                    state["faults"] = []
-                    named(name)["stopping"] = True
-                    save(state)
-                    signal.signal(signal.SIGHUP, signal.SIG_DFL)
-                    os.killpg(os.getpgrp(), signal.SIGHUP)
-                named(name)["status"] = "exited"
-                named(name).pop("stopping", None)
-                save(state)
-        case ["rename", old, new]:
-            state["renames"] += 1
-            save(state)
-            if "second_rename_fails" in state["faults"] and state["renames"] == 2:
-                fail(f"cannot rename {old}")
-            if new in containers:
-                fail(f"Conflict. The container name {new} is already in use")
-            named(old)
-            containers[new] = containers.pop(old)
-        case ["start", *names]:
-            for name in names:
-                named(name)
-                start_container(state, name)
+            # Run the real command on the folder that the container would see.
+            environment = {"PATH": "/usr/bin:/bin"}
+            if container["scratch"] != state["container_tmp"]:
+                environment["NZCVM_SCRATCH_DIR"] = container["scratch"]
+            script = script.replace("/tmp", state["container_tmp"])
+            result = subprocess.run(["sh", "-c", script], env=environment, check=False)
+            sys.exit(result.returncode)
         case ["compose", *rest]:
             compose(rest)
             return
@@ -282,36 +277,52 @@ def systemctl(args: list[str]) -> None:
         state["enabled"] = True
         save(state)
     elif verb == "stop":
+        if "service_stop_fails" in state["faults"]:
+            fail(f"Job for {SERVICE} canceled.")
+        if "interrupted_during_stop" in state["faults"]:
+            # Only the client dies; systemd carries on stopping the service.
+            state["faults"] = []
+            state["service"] = "deactivating"
+            save(state)
+            signal.signal(signal.SIGHUP, signal.SIG_DFL)
+            os.killpg(os.getpgrp(), signal.SIGHUP)
         run("ExecStop")
         run("ExecStopPost")
         state = load()
         state["service"] = "inactive"
         save(state)
     elif verb == "start":
+        if state["service"] == "deactivating":
+            # A start waits for the stop that is under way.
+            run("ExecStop")
+            run("ExecStopPost")
+            state = load()
+        new = f"/releases/{state['new_release']}/" in unit
+        faults = state["faults"] if new else []
         state["service"] = "activating"
         save(state)
         started = run("ExecStartPre") and run("ExecStart") and run("ExecStartPost")
         state = load()
-        if not started or "new_service_fails_to_start" in state["faults"]:
+        if not started or "new_service_fails_to_start" in faults:
             # Restart=always: the unit stays "activating" and tries again.
             run("ExecStop")
             run("ExecStopPost")
             fail(f"Job for {SERVICE} failed.")
-        if "wrong_image_running" in state["faults"]:
+        if "wrong_image_running" in faults:
             state["containers"]["nzcvm_webapp_backend"]["image"] = "sha256:" + "f" * 64
         state["service"] = "active"
-        if "service_dies_after_start" in state["faults"]:
+        if "service_dies_after_start" in faults:
             state["service"] = "activating"
         save(state)
         for fault, number in (
             ("sighup_during_start", signal.SIGHUP),
             ("sigint_during_start", signal.SIGINT),
         ):
-            if fault in state["faults"]:
+            if fault in faults:
                 # A terminal signals its whole foreground group, this included.
                 signal.signal(number, signal.SIG_DFL)
                 os.killpg(os.getpgrp(), number)
-        if "output_lost_during_start" in state["faults"]:
+        if "output_lost_during_start" in faults:
             # Closing a terminal signals the installer, not the commands it waits
             # for, so a start in progress runs to its end.
             (FAKE / "starting").touch()
@@ -323,11 +334,6 @@ def systemctl(args: list[str]) -> None:
 def curl(args: list[str]) -> None:
     """Answer the model list from whichever container holds the port."""
     state = load()
-    for container in state["containers"].values():
-        # By now a stop that nobody waited for has run its course.
-        if container.pop("stopping", False):
-            container["status"] = "exited"
-    save(state)
     url = args[-1]
     match = re.fullmatch(r"http://127\.0\.0\.1:(\d+)/model-versions/list", url)
     if not match:
@@ -343,10 +349,13 @@ def curl(args: list[str]) -> None:
         fail("curl: (7) Failed to connect", 7)
     if "nothing_answers" in state["faults"] and "8888" in ports:
         fail("curl: (28) Operation timed out", 28)
-    ours = state["containers"][serving[0]]["label"] == SERVICE
-    if "port_does_not_answer" in state["faults"] and ours and "8888" in ports:
+    container = state["containers"][serving[0]]
+    of_new_release = is_new(container["image"]) and "8888" in ports
+    if "port_does_not_answer" in state["faults"] and of_new_release:
         fail("curl: (28) Operation timed out", 28)
-    versions = MODELS[:-1] if "wrong_model_list" in state["faults"] else MODELS
+    versions = container["models"].split()
+    if "wrong_model_list" in state["faults"]:
+        versions.pop()
     print(json.dumps({"model_versions": [{"version": v} for v in versions]}))
 
 
@@ -387,6 +396,10 @@ def main() -> None:
                 Path(kept[-1]).write_text("[Unit]\nDescr")
                 fail("install: error writing: No space left on device")
             os.execv("/usr/bin/install", ["install", *kept])
+        case "df", ["--output=avail", "--block-size=1", "/home"]:
+            print(f"Avail\n{state['free']}")
+        case "df", ["-h", "/home"]:
+            print("Filesystem  Size  Used Avail Use% Mounted on")
         case "chown", _:
             if "copy_is_damaged" in state["faults"]:
                 (Path(args[-1]) / "tomography/ep2020.h5").write_text("velocitiex\n")

@@ -1,18 +1,20 @@
 """Check the copies of the data and of the release that go to Mantle."""
 
+import gzip
 import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import DEPLOY, RELEASE_ID
+from conftest import BACKEND_ID, DEPLOY, FRONTEND_ID, RELEASE_ID
 
 BUNDLE_FILES = {
     "compose.yml",
     "container-service.sh",
     "data.sha256",
     "deployment.env",
+    "images.tar.gz",
     "install-public.sh",
     "nzcvm_webapp.service",
     "rollback-public.sh",
@@ -122,10 +124,24 @@ def source(tmp_path: Path) -> Path:
     return folder
 
 
-def make_bundle(source: Path, dest: Path) -> subprocess.CompletedProcess:
+def make_bundle(
+    source: Path, dest: Path, images: tuple[str, ...] = (BACKEND_ID, FRONTEND_ID)
+) -> subprocess.CompletedProcess:
+    """Make a bundle with a Docker that has only these images."""
+    commands = source.parent / "bin"
+    commands.mkdir()
+    docker = commands / "docker"
+    docker.write_text(
+        '#!/bin/sh\ncase "$1 $2" in\n'
+        f'"image inspect") case "{" ".join(images)}" in *"$5"*) echo "$5" ;;'
+        ' *) echo "No such image: $5" >&2; exit 1 ;; esac ;;\n'
+        '"image save") shift 2; echo "$@" ;;\n*) exit 9 ;;\nesac\n'
+    )
+    docker.chmod(0o755)
     return subprocess.run(
         ["bash", str(source / "make-bundle.sh"), RELEASE_ID, str(dest)],
         check=False,
+        env={"PATH": f"{commands}:/usr/bin:/bin"},
         capture_output=True,
         text=True,
     )
@@ -162,7 +178,22 @@ def test_bundle_refuses_a_missing_file(source: Path, tmp_path: Path):
     result = make_bundle(source, dest)
     assert result.returncode != 0
     assert "data.sha256" in result.stderr
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["source"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["bin", "source"]
+
+
+def test_bundle_holds_the_two_pinned_images(source: Path, tmp_path: Path):
+    dest = tmp_path / "bundle"
+    assert make_bundle(source, dest).returncode == 0
+    saved = gzip.decompress((dest / "images.tar.gz").read_bytes()).decode()
+    assert saved.split() == [BACKEND_ID, FRONTEND_ID]
+
+
+def test_bundle_refuses_a_missing_image(source: Path, tmp_path: Path):
+    dest = tmp_path / "bundle"
+    result = make_bundle(source, dest, images=(FRONTEND_ID,))
+    assert result.returncode != 0
+    assert BACKEND_ID in result.stderr
+    assert not dest.exists()
 
 
 def test_bundle_refuses_an_existing_destination(source: Path, tmp_path: Path):

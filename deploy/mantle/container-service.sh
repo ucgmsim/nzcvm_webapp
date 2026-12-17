@@ -16,6 +16,7 @@ cd /
 set -a
 source "$service_release/deployment.env"
 NZCVM_WEBAPP_DATA_DIR="${NZCVM_WEBAPP_TEST_ROOT:-}/mnt/new_data/web_apps/nzcvm_webapp/data/$NZCVM_WEBAPP_DATA_NAME"
+NZCVM_WEBAPP_SCRATCH_DIR="${NZCVM_WEBAPP_TEST_ROOT:-}/mnt/new_data/web_apps/nzcvm_webapp/scratch"
 set +a
 service_drive="${NZCVM_WEBAPP_TEST_ROOT:-}/mnt/new_data"
 service_name=nzcvm_webapp.service
@@ -75,6 +76,10 @@ case "$1" in
             echo "Cannot read $NZCVM_WEBAPP_DATA_DIR/nzcvm_registry.yaml." >&2
             exit 1
         }
+        [[ -w "$NZCVM_WEBAPP_SCRATCH_DIR" ]] || {
+            echo "Cannot write in $NZCVM_WEBAPP_SCRATCH_DIR." >&2
+            exit 1
+        }
         wait_for_docker
         for image in "$NZCVM_WEBAPP_BACKEND_IMAGE_ID" "$NZCVM_WEBAPP_FRONTEND_IMAGE_ID"; do
             "${service_docker[@]}" image inspect --format '{{.Id}}' "$image" >/dev/null || {
@@ -84,6 +89,8 @@ case "$1" in
         done
         check_names
         "${service_compose[@]}" down
+        # No run outlives the containers, so whatever is here is left over.
+        find "$NZCVM_WEBAPP_SCRATCH_DIR" -mindepth 1 -delete
         ;;
     run)
         exec "${service_compose[@]}" up --no-build --abort-on-container-exit
