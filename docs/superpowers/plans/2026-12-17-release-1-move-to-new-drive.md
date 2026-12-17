@@ -66,7 +66,7 @@ Release 2 adds `--update` and image tarballs to `install-public.sh`. Do not buil
 - Produces: `deployment.env` keys `NZCVM_WEBAPP_RELEASE_ID`, `NZCVM_WEBAPP_BACKEND_IMAGE_ID`, `NZCVM_WEBAPP_FRONTEND_IMAGE_ID`, `NZCVM_WEBAPP_DATA_NAME`, `NZCVM_WEBAPP_MODEL_VERSIONS`.
 - Produces (tests): pytest fixture `mantle`, an object with `root: Path` (the test root), `state: dict` (containers by name with `image`, `status`, `health`, `restart`, `label`; plus `mounted: bool`, `docker_delays: int`, `images: list[str]`), `calls: list[list[str]]`, and `run(script: Path, *args: str) -> subprocess.CompletedProcess`. Its stand-in `docker` fails the test on any subcommand it does not know, and every stand-in fails the test on an argument containing `/mnt/mantle_data`.
 
-- [ ] **Step 1: Write the release files exactly as below**
+- [x] **Step 1: Write the release files exactly as below**
 
 `compose.yml` (this content has been trialled on Compose v2.35.1 and v5.5.0):
 
@@ -146,7 +146,7 @@ RestartSec=15
 WantedBy=default.target
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 `test_release_files.py` checks, for every folder under `deploy/mantle/releases/`: the unit's five `container-service.sh` paths all contain `/releases/<folder name>/`; `NZCVM_WEBAPP_RELEASE_ID` equals the folder name; both image IDs match `^sha256:[0-9a-f]{64}$`; and no file under `deploy/mantle/` except `README.md` contains `/mnt/mantle_data`.
 
@@ -189,9 +189,9 @@ def test_failed_trial_removes_its_containers(mantle, fault):
     assert "nzcvm_webapp_backend" in mantle.state["containers"]   # the live one
 ```
 
-- [ ] **Step 3: Run the tests; expect failures because `container-service.sh` does not exist**
+- [x] **Step 3: Run the tests; expect failures because `container-service.sh` does not exist**
 
-- [ ] **Step 4: Implement `container-service.sh`**
+- [x] **Step 4: Implement `container-service.sh`**
 
 All Docker calls go to `docker --host unix:///run/user/1009/docker.sock`. Behaviour per action:
 - `prepare`, in this order: `mountpoint -q /mnt/new_data`; data folder's `nzcvm_registry.yaml` readable; wait up to 90 s for `docker info`, trying every 2 s; both image IDs present; neither container name held by a container without our label; `compose down`.
@@ -200,9 +200,9 @@ All Docker calls go to `docker --host unix:///run/user/1009/docker.sock`. Behavi
 - `stop`: compose `stop --timeout 30`. `cleanup`: compose `down`. Both check the label first and succeed when there is nothing to do.
 - `trial`: compose `up -d` as project `nzcvm_webapp_trial`; wait as in `healthy`; `curl` `http://127.0.0.1:18888/model-versions/list` and require its `version` values, in order, to equal `NZCVM_WEBAPP_MODEL_VERSIONS`; always `compose down`, from an EXIT trap.
 
-- [ ] **Step 5: Run the tests and lint; expect all to pass**
+- [x] **Step 5: Run the tests and lint; expect all to pass**
 
-- [ ] **Step 6: Commit** — `git commit -m "Add the pinned release files and service script for Mantle"`
+- [x] **Step 6: Commit** — `git commit -m "Add the pinned release files and service script for Mantle"`
 
 ---
 
@@ -218,7 +218,7 @@ All Docker calls go to `docker --host unix:///run/user/1009/docker.sock`. Behavi
 - Produces: `data.sha256`, in `sha256sum` format with paths starting `./`, sorted with `LC_ALL=C`, covering every file.
 - Produces: bundle contents, the list Task 4 requires in `SHA256SUMS`: `compose.yml container-service.sh data.sha256 deployment.env install-public.sh nzcvm_webapp.service rollback-public.sh`.
 
-- [ ] **Step 1: Write the failing tests**, using a small local git repository as `NZCVM_DATA_URL`
+- [x] **Step 1: Write the failing tests**, using a small local git repository as `NZCVM_DATA_URL`
 
 ```python
 def test_fetch_checks_out_the_commit_without_git(tmp_path):
@@ -236,13 +236,13 @@ def test_bundle_refuses_mismatched_release(tmp_path):        # unit naming anoth
     assert result.returncode != 0 and not dest.exists()
 ```
 
-- [ ] **Step 2: Run them; expect failures because the scripts do not exist**
+- [x] **Step 2: Run them; expect failures because the scripts do not exist**
 
-- [ ] **Step 3: Implement both scripts.** Each works in `DEST.partial` and renames at the end. `fetch-data.sh` clones with `GIT_LFS_SKIP_SMUDGE=1`, checks out the commit, runs `git lfs install --local`, `git lfs pull` and `git lfs fsck`, then removes `.git`. Run the LFS commands only if `.gitattributes` mentions `filter=lfs`.
+- [x] **Step 3: Implement both scripts.** Each works in `DEST.partial` and renames at the end. `fetch-data.sh` clones with `GIT_LFS_SKIP_SMUDGE=1`, checks out the commit, runs `git lfs install --local`, `git lfs pull` and `git lfs fsck`, then removes `.git`. Run the LFS commands only if `.gitattributes` mentions `filter=lfs`.
 
-- [ ] **Step 4: Run the tests; expect all to pass**
+- [x] **Step 4: Run the tests; expect all to pass**
 
-- [ ] **Step 5: Make the manifest from a fresh copy on the workstation**
+- [x] **Step 5: Make the manifest from a fresh copy on the workstation**
 
 ```bash
 deploy/mantle/fetch-data.sh f8fc1c932e9ab07050856ed320b3236df2487c41 "$SCRATCH/nzcvm_data-f8fc1c9"
@@ -252,7 +252,7 @@ wc -l deploy/mantle/releases/20261218/data.sha256
 
 Expected: `380`. Keep the folder for Task 6.
 
-- [ ] **Step 6: Commit** — `git commit -m "Add the data copy and bundle scripts"`
+- [x] **Step 6: Commit** — `git commit -m "Add the data copy and bundle scripts"`
 
 ---
 
@@ -266,7 +266,7 @@ Expected: `380`. Keep the folder for Task 6.
 - Consumes: `container-service.sh cleanup` from the same folder; fixture `mantle`. `docker` runs through `sudo -u nzcvm_webapp`.
 - Produces: `rollback-public.sh` (no arguments), used by Andrew and by `install-public.sh` on failure. Requires `previous-nzcvm_webapp.service` in its own folder.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_rollback_restores_old_containers_and_unit(mantle):          # start: new release live
@@ -288,13 +288,13 @@ def test_rollback_run_twice_is_harmless(mantle): ...second returncode == 0, same
 def test_rollback_needs_root_on_mantle(mantle): ...returncode == 1 for another host and for uid 1000
 ```
 
-- [ ] **Step 2: Run them; expect failures because the script does not exist**
+- [x] **Step 2: Run them; expect failures because the script does not exist**
 
-- [ ] **Step 3: Implement.** Order matters: confirm both old containers exist under one name or the other (recognised by *not* having our label); if the installed unit is the new one, `systemctl stop` it; `container-service.sh cleanup`; put the old unit file back and `daemon-reload`; rename; `docker update --restart=always`; start the backend, then the frontend; poll `http://127.0.0.1:8888/model-versions/list` with `curl` for up to 120 s. Finish by printing that the site is back on the RAID.
+- [x] **Step 3: Implement.** Order matters: confirm both old containers exist under one name or the other (recognised by *not* having our label); if the installed unit is the new one, `systemctl stop` it; `container-service.sh cleanup`; put the old unit file back and `daemon-reload`; rename; `docker update --restart=always`; start the backend, then the frontend; poll `http://127.0.0.1:8888/model-versions/list` with `curl` for up to 120 s. Finish by printing that the site is back on the RAID.
 
-- [ ] **Step 4: Run the tests and lint; expect all to pass**
+- [x] **Step 4: Run the tests and lint; expect all to pass**
 
-- [ ] **Step 5: Commit** — `git commit -m "Add rollback to the pre-move containers"`
+- [x] **Step 5: Commit** — `git commit -m "Add rollback to the pre-move containers"`
 
 ---
 
@@ -308,7 +308,7 @@ def test_rollback_needs_root_on_mantle(mantle): ...returncode == 1 for another h
 - Consumes: a bundle folder from Task 2 with the data folder `nzcvm_data-f8fc1c9/` beside the bundle's files; `container-service.sh trial`; `rollback-public.sh`.
 - Produces: `install-public.sh [--check]`. `--check` changes nothing. Exit 0 also means "already installed".
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_check_changes_nothing(mantle):
@@ -352,9 +352,9 @@ def test_second_install_reports_already_installed(mantle):
 def test_installed_data_is_root_owned_and_world_readable(mantle): ...chown root:root called; every file o+r, every folder o+rx
 ```
 
-- [ ] **Step 2: Run them; expect failures because the script does not exist**
+- [x] **Step 2: Run them; expect failures because the script does not exist**
 
-- [ ] **Step 3: Implement the checks**, all before any change, in this order: host is `mantle` and uid 0; every file in Task 2's list is in `SHA256SUMS`, and `sha256sum --check` passes; `nzcvm_webapp` is 1009:1010; `/mnt/new_data` is a mount point; already installed (the installed unit equals the bundle's and the service is active with both pinned images), then exit 0; the old service is not active; both running containers have the pinned image IDs; the data matches `data.sha256` exactly, with no extra files, at its installed place if it is there, otherwise in staging. Print the running containers' image IDs, `docker system df` and free space on `/home`. Then report whether a model is being generated:
+- [x] **Step 3: Implement the checks**, all before any change, in this order: host is `mantle` and uid 0; every file in Task 2's list is in `SHA256SUMS`, and `sha256sum --check` passes; `nzcvm_webapp` is 1009:1010; `/mnt/new_data` is a mount point; already installed (the installed unit equals the bundle's and the service is active with both pinned images), then exit 0; the old service is not active; both running containers have the pinned image IDs; the data matches `data.sha256` exactly, with no extra files, at its installed place if it is there, otherwise in staging. Print the running containers' image IDs, `docker system df` and free space on `/home`. Then report whether a model is being generated:
 
 ```bash
 docker exec nzcvm_webapp_backend find /tmp -mindepth 2 -maxdepth 2 -name nzcvm_output -mmin -70
@@ -362,13 +362,13 @@ docker exec nzcvm_webapp_backend find /tmp -mindepth 2 -maxdepth 2 -name nzcvm_o
 
 Output means one is (the app creates that folder for each request and removes it afterwards; runs are capped at 60 minutes). `--check` reports it and carries on; an install refuses.
 
-- [ ] **Step 4: Implement the installation**: release folder (root:root, files 644, scripts 755) with the current unit saved as `previous-nzcvm_webapp.service`, unless that copy already exists; data copied to `data/.incoming-<name>`, made root-owned and `u=rwX,go=rX`, verified again, then renamed; `systemd-analyze verify` on the release's unit; `container-service.sh trial` as `nzcvm_webapp`; repeat the model-being-generated check.
+- [x] **Step 4: Implement the installation**: release folder (root:root, files 644, scripts 755) with the current unit saved as `previous-nzcvm_webapp.service`, unless that copy already exists; data copied to `data/.incoming-<name>`, made root-owned and `u=rwX,go=rX`, verified again, then renamed; `systemd-analyze verify` on the release's unit; `container-service.sh trial` as `nzcvm_webapp`; repeat the model-being-generated check.
 
-- [ ] **Step 5: Implement the switch**, under a trap on EXIT, INT, TERM and HUP that runs `rollback-public.sh` and prints the last 60 journal lines if it has begun and not finished: `docker update --restart=no` on both; `docker stop --time 30`, frontend first; rename both with `-pre-move`; install the unit; `daemon-reload`, `enable`, `reset-failed`, `start`; require the service active, both containers on the pinned images and the frontend `running healthy`. Finish by printing the rollback command.
+- [x] **Step 5: Implement the switch**, under a trap on EXIT, INT, TERM and HUP that runs `rollback-public.sh` and prints the last 60 journal lines if it has begun and not finished: `docker update --restart=no` on both; `docker stop --time 30`, frontend first; rename both with `-pre-move`; install the unit; `daemon-reload`, `enable`, `reset-failed`, `start`; require the service active, both containers on the pinned images and the frontend `running healthy`. Finish by printing the rollback command.
 
-- [ ] **Step 6: Run the tests and lint; expect all to pass**
+- [x] **Step 6: Run the tests and lint; expect all to pass**
 
-- [ ] **Step 7: Commit** — `git commit -m "Add the installer that moves the app to the new drive"`
+- [x] **Step 7: Commit** — `git commit -m "Add the installer that moves the app to the new drive"`
 
 ---
 
@@ -387,15 +387,15 @@ Output means one is (the app creates that folder for each request and removes it
 {"CALL_TYPE": "GENERATE_VELOCITY_MOD", "MODEL_VERSION": "2.09", "ORIGIN_LAT": -43.4776, "ORIGIN_LON": 172.687, "ORIGIN_ROT": 23.0, "EXTENT_X": 20, "EXTENT_Y": 20, "EXTENT_ZMAX": 10.0, "EXTENT_ZMIN": 0.0, "EXTENT_Z_SPACING": 0.4, "EXTENT_LATLON_SPACING": 0.4, "MIN_VS": 0.5, "TOPO_TYPE": "SQUASHED_TAPERED"}
 ```
 
-- [ ] **Step 1: Write the failing tests** against a `http.server` running in a thread: an unchanged site compares equal; a changed script, a missing outline and a reordered model list are each reported by name; JSON that differs only in key order is equal; HDF5 files with a missing dataset, another shape, a changed `inbasin` cell, or `vs` off by a relative 1e-4 are each reported by dataset name; `vs` off by a relative 1e-7 is equal.
+- [x] **Step 1: Write the failing tests** against a `http.server` running in a thread: an unchanged site compares equal; a changed script, a missing outline and a reordered model list are each reported by name; JSON that differs only in key order is equal; HDF5 files with a missing dataset, another shape, a changed `inbasin` cell, or `vs` off by a relative 1e-4 are each reported by dataset name; `vs` off by a relative 1e-7 is equal.
 
-- [ ] **Step 2: Run them; expect failures**
+- [x] **Step 2: Run them; expect failures**
 
-- [ ] **Step 3: Implement.** Integer datasets must be identical; floating ones within a relative 1e-6. Say when they are bit-identical. Extract zips with Python's `zipfile`: the app's zips use LZMA, which `unzip` cannot read.
+- [x] **Step 3: Implement.** Integer datasets must be identical; floating ones within a relative 1e-6. Say when they are bit-identical. Extract zips with Python's `zipfile`: the app's zips use LZMA, which `unzip` cannot read.
 
-- [ ] **Step 4: Run the tests and lint. Also run `uvx deptry .` in a copy of the repo without `pyproject.toml`, as CI does; expect no new findings**
+- [x] **Step 4: Run the tests and lint. Also run `uvx deptry .` in a copy of the repo without `pyproject.toml`, as CI does; expect no new findings**
 
-- [ ] **Step 5: Commit** — `git commit -m "Add a tool that compares a running site with a saved one"`
+- [x] **Step 5: Commit** — `git commit -m "Add a tool that compares a running site with a saved one"`
 
 ---
 
@@ -408,7 +408,7 @@ Output means one is (the app creates that folder for each request and removes it
 - Consumes: all scripts; the data copy from Task 2 step 5; `check_site.py`.
 - Produces: `rehearse_take_over.sh DATA_DIR`, printing `PASS` as its last line.
 
-- [ ] **Step 1: Write the rehearsal.** It refuses to run on `mantle` or if any container named `*nzcvm_webapp*` exists. It builds a test root in a temporary folder. Stand-ins cover only what the workstation lacks: `hostname`, `id`, `sudo`, `chown`, `install` ownership, `mountpoint`, `systemd-analyze`, and a `systemctl` that runs the unit's `container-service.sh` actions in order. `docker` is the real one, with `--host` rewritten to `/run/user/1000/docker.sock`. The old deployment is the same two images started with `restart: always` as project `nzcvm_webapp`. It then runs:
+- [x] **Step 1: Write the rehearsal.** It refuses to run on `mantle` or if any container named `*nzcvm_webapp*` exists. It builds a test root in a temporary folder. Stand-ins cover only what the workstation lacks: `hostname`, `id`, `sudo`, `chown`, `install` ownership, `mountpoint`, `systemd-analyze`, and a `systemctl` that runs the unit's `container-service.sh` actions in order. `docker` is the real one, with `--host` rewritten to `/run/user/1000/docker.sock`. The old deployment is the same two images started with `restart: always` as project `nzcvm_webapp`. It then runs:
   1. `save` and `model` on the old containers; keep the model as the reference.
   2. `install-public.sh --check`, then `install-public.sh`; `compare` and `compare-models` pass, and the backend's only mount is the new data folder, read-only.
   3. A second `install-public.sh` says "already installed".
@@ -418,11 +418,11 @@ Output means one is (the app creates that folder for each request and removes it
 
   Its EXIT trap removes only the containers, networks and folder it created.
 
-- [ ] **Step 2: Run it** — `tests/live/rehearse_take_over.sh "$SCRATCH/nzcvm_data-f8fc1c9"`. Expected last line: `PASS`. Fix the scripts, not the rehearsal, when it finds a fault, and add the fault to the unit tests.
+- [x] **Step 2: Run it** — `tests/live/rehearse_take_over.sh "$SCRATCH/nzcvm_data-f8fc1c9"`. Expected last line: `PASS`. Fix the scripts, not the rehearsal, when it finds a fault, and add the fault to the unit tests.
 
-- [ ] **Step 3: Save the reference model** for Task 8 in `$SCRATCH/reference-model/`.
+- [x] **Step 3: Save the reference model** for Task 8 in `$SCRATCH/reference-model/`.
 
-- [ ] **Step 4: Commit** — `git commit -m "Add a rehearsal of the move on real Docker"`
+- [x] **Step 4: Commit** — `git commit -m "Add a rehearsal of the move on real Docker"`
 
 ---
 
@@ -432,11 +432,11 @@ Output means one is (the app creates that folder for each request and removes it
 - Create: `deploy/mantle/README.md`
 - Modify: `readme.md` (start of "Setting up the web app on `Mantle`")
 
-- [ ] **Step 1: Write `deploy/mantle/README.md`**: what each file does; the layout under `/mnt/new_data/web_apps`; the steps of Task 8 as the procedure; how to roll back; where the logs are (`journalctl -u nzcvm_webapp.service`); and that `/mnt/mantle_data` must not be touched, with the reason.
+- [x] **Step 1: Write `deploy/mantle/README.md`**: what each file does; the layout under `/mnt/new_data/web_apps`; the steps of Task 8 as the procedure; how to roll back; where the logs are (`journalctl -u nzcvm_webapp.service`); and that `/mnt/mantle_data` must not be touched, with the reason.
 
-- [ ] **Step 2: Add to `readme.md`**, above the old instructions: the app is installed from `deploy/mantle/`, and the instructions below and the root `nzcvm_webapp.service` describe the old deployment and must not be followed on Mantle. Release 3 removes them.
+- [x] **Step 2: Add to `readme.md`**, above the old instructions: the app is installed from `deploy/mantle/`, and the instructions below and the root `nzcvm_webapp.service` describe the old deployment and must not be followed on Mantle. Release 3 removes them.
 
-- [ ] **Step 3: Commit** — `git commit -m "Document the Mantle release procedure"`
+- [x] **Step 3: Commit** — `git commit -m "Document the Mantle release procedure"`
 
 ---
 
@@ -444,18 +444,18 @@ Output means one is (the app creates that folder for each request and removes it
 
 Each step says who does it. Stop at the first result that differs from what is expected.
 
-- [ ] **Step 1 (implementer, workstation):** `check_site.py save https://quakecoresoft.canterbury.ac.nz/nzcvm_webapp/ "$SCRATCH/live-before"`. Expected: the page, its scripts and styles, the model list and five outline files are saved.
+- [x] **Step 1 (implementer, workstation):** `check_site.py save https://quakecoresoft.canterbury.ac.nz/nzcvm_webapp/ "$SCRATCH/live-before"`. Expected: the page, its scripts and styles, the model list and five outline files are saved.
 
-- [ ] **Step 2 (Andrew, Mantle):**
+- [x] **Step 2 (Andrew, Mantle):**
 
 ```bash
 sudo install -d -o root -g root -m 755 /mnt/new_data/web_apps/nzcvm_webapp
 sudo install -d -o arr65 -g arr65 -m 700 /mnt/new_data/web_apps/nzcvm_webapp/staging
 ```
 
-- [ ] **Step 3 (implementer):** make the bundle and copy it to `/mnt/new_data/web_apps/nzcvm_webapp/staging/nzcvm_webapp-20261218/`. On Mantle, as `arr65`, copy `fetch-data.sh` to staging and run it there with the pinned commit and destination `staging/nzcvm_webapp-20261218/nzcvm_data-f8fc1c9`. Expected: `sha256sum --check --quiet` prints nothing for both `SHA256SUMS` (in the bundle) and `data.sha256` (in the data folder), and the data folder has 380 files.
+- [x] **Step 3 (implementer):** make the bundle and copy it to `/mnt/new_data/web_apps/nzcvm_webapp/staging/nzcvm_webapp-20261218/`. On Mantle, as `arr65`, copy `fetch-data.sh` to staging and run it there with the pinned commit and destination `staging/nzcvm_webapp-20261218/nzcvm_data-f8fc1c9`. Expected: `sha256sum --check --quiet` prints nothing for both `SHA256SUMS` (in the bundle) and `data.sha256` (in the data folder), and the data folder has 380 files.
 
-- [ ] **Step 4 (Andrew, Mantle):**
+- [x] **Step 4 (Andrew, Mantle):**
 
 ```bash
 sudo bash /mnt/new_data/web_apps/nzcvm_webapp/staging/nzcvm_webapp-20261218/install-public.sh --check
@@ -463,9 +463,9 @@ sudo bash /mnt/new_data/web_apps/nzcvm_webapp/staging/nzcvm_webapp-20261218/inst
 
 Expected: ends with "Nothing was changed". If it says the running images differ from the pinned ones, update `deployment.env` to the IDs it prints, repeat Task 6 with them, and cut the bundle again.
 
-- [ ] **Step 5 (Andrew, Mantle):** tell the group the site will be away for about a minute, then run the same command without `--check`. Expected: ends with the rollback command.
+- [x] **Step 5 (Andrew, Mantle):** tell the group the site will be away for about a minute, then run the same command without `--check`. Expected: ends with the rollback command.
 
-- [ ] **Step 6 (implementer):** check, without sudo:
+- [x] **Step 6 (implementer):** check, without sudo:
   - `systemctl is-active nzcvm_webapp.service` prints `active`.
   - On Mantle, `/proc/<pid>/mountinfo` of the running gunicorn and nginx processes has no `/dev/md127` line, and `/app/nzcvm_data` is on `tank`, mounted `ro`.
   - `cat /sys/fs/ext4/md127/errors_count` still prints 1023.
