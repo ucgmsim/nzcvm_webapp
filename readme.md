@@ -9,6 +9,11 @@ are below.
 
 ## Setting up the web app on `Mantle`
 
+> **The app is installed from [`deploy/mantle/`](deploy/mantle/README.md).** Do not
+> follow the instructions below on Mantle, and do not use the `nzcvm_webapp.service`
+> file in this folder there. They describe the old deployment on
+> `/mnt/mantle_data`, a failing RAID that must not be touched.
+
 ### Creating a user account
 
 `Mantle` is a local server that runs most of our web applications. We will create a 
