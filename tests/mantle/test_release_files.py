@@ -1,19 +1,13 @@
 """Check the facts pinned in every release folder against each other."""
 
+import itertools
 import re
 from pathlib import Path
 
 import pytest
-from conftest import DEPLOY
+from conftest import DEPLOY, settings
 
 RELEASES = sorted((DEPLOY / "releases").iterdir())
-
-
-def settings(release: Path) -> dict[str, str]:
-    lines = (release / "deployment.env").read_text().splitlines()
-    return dict(
-        line.split("=", 1) for line in lines if line and not line.startswith("#")
-    )
 
 
 @pytest.mark.parametrize("release", RELEASES, ids=lambda path: path.name)
@@ -26,6 +20,12 @@ def test_release_names_itself_and_pins_its_images(release: Path):
     for part in ("BACKEND", "FRONTEND"):
         image = values[f"NZCVM_WEBAPP_{part}_IMAGE_ID"]
         assert re.fullmatch(r"sha256:[0-9a-f]{64}", image)
+
+
+def test_release_can_return_to_the_one_before_it():
+    for earlier, later in itertools.pairwise(RELEASES):
+        previous = settings(later)["NZCVM_WEBAPP_PREVIOUS_RELEASE_ID"]
+        assert previous == earlier.name
 
 
 def test_no_deployed_file_names_the_failing_raid():

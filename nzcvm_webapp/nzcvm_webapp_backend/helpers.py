@@ -6,9 +6,6 @@ import logging
 import zipfile
 from pathlib import Path
 
-# Import for direct call
-from velocity_modelling.scripts.generate_3d_model import generate_3d_model
-
 # Get logger
 logger = logging.getLogger(__name__)
 
@@ -43,46 +40,6 @@ def create_config_file(
     return config_path
 
 
-def run_nzcvm_process(config_path: Path, output_dir: Path) -> None:
-    """Runs the NZCVM process by calling the library functions directly.
-
-    Executes the NZCVM script to generate the velocity model based on
-    the provided configuration file, directing output to the specified directory.
-
-    Parameters
-    ----------
-    config_path : Path
-        Path to the NZCVM configuration file. This file contains the
-        parameters required by the NZCVM script.
-    output_dir : Path
-        Path to the directory where NZCVM output files should be saved.
-        The script will write its generated files into this location.
-
-    Returns
-    -------
-    None
-
-    Raises
-    ------
-    Exception
-        Re-raises exceptions from `generate_velocity_model` after logging them.
-    """
-    try:
-        generate_3d_model(
-            nzcvm_cfg_path=config_path,
-            out_dir=output_dir,
-            output_format="HDF5",
-            np_workers=2,
-        )
-        logger.info("NZCVM process completed successfully via direct call.")
-    except Exception as e:
-        logger.error(f"NZCVM process failed during direct call: {e}")
-        import traceback
-
-        logger.error(traceback.format_exc())
-        raise  # Re-raise the exception to let it bubble up
-
-
 def zip_output_files(directory_to_zip: Path, zip_path: Path) -> None:
     """Zips the contents of the specified directory.
 
@@ -112,7 +69,8 @@ def zip_output_files(directory_to_zip: Path, zip_path: Path) -> None:
         If a file in the directory exceeds ZIP file size limits and allowZip64 is False (default is True).
     """
     logger.info(f"Zipping contents of {directory_to_zip} into {zip_path}")
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_LZMA) as zipf:
+    # Deflate, because common tools such as unzip cannot open the smaller LZMA.
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
         for file_path in directory_to_zip.rglob("*"):
             if file_path.is_file():
                 # archive_name is the name inside the zip file

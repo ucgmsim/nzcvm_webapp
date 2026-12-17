@@ -9,6 +9,7 @@ import argparse
 import io
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -117,21 +118,67 @@ def compare(url: str, folder: Path) -> list[str]:
     return differences
 
 
-def generate_model(url: str, folder: Path) -> list[str]:
-    """Request the small model and extract it into a new folder."""
+def generate_model(
+    url: str,
+    folder: Path,
+    version: str = "2p09",
+    extent: float = 20,
+    depth: float = 10,
+    every: float = 2,
+) -> list[str]:
+    """Request a model, a small one unless told otherwise, and extract it."""
+    config = json.loads(Path(__file__).with_name("small_model.json").read_text())
+    config["MODEL_VERSION"] = version.replace("p", ".", 1)
+    config |= {"EXTENT_X": extent, "EXTENT_Y": extent, "EXTENT_ZMAX": depth}
+    runs = urljoin(url, "run-nzcvm")
+    began = time.monotonic()
+    try:
+        status, body = send(f"{runs}/start", config)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        # Release 20261218 answers the request itself with the zip.
+        status, body = send(runs, config)
+    if status == 202:
+        run = f"{runs}/{json.loads(body)['id']}"
+        state = wait_for_run(run, every)
+        if state != "done":
+            return [f"{version}: the run is {state}"]
+        body = fetch(f"{run}/download") or b""
+    folder.mkdir(parents=True)
+    # Release 20261218 made its zips with LZMA, which unzip cannot read.
+    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        archive.extractall(folder)
+        print(
+            f"{version}: {', '.join(archive.namelist())} in {folder},"
+            f" {len(body) / 1e6:.1f} MB after {time.monotonic() - began:.0f} s"
+        )
+    return []
+
+
+def send(url: str, config: dict) -> tuple[int, bytes]:
+    """Post a configuration, and return the answer's status and body."""
     request = urllib.request.Request(
-        urljoin(url, "run-nzcvm"),
-        data=Path(__file__).with_name("small_model.json").read_bytes(),
+        url,
+        data=json.dumps(config).encode(),
         headers={**HEADERS, "Content-Type": "application/json"},
     )
     with urllib.request.urlopen(request, timeout=600) as response:
-        body = response.read()
-    folder.mkdir(parents=True)
-    # The zips use LZMA, which the unzip command cannot read.
-    with zipfile.ZipFile(io.BytesIO(body)) as archive:
-        archive.extractall(folder)
-        print(f"Extracted {', '.join(archive.namelist())} to {folder}.")
-    return []
+        return response.status, response.read()
+
+
+def wait_for_run(run: str, every: float) -> str:
+    """Check on a run until it has ended, and return its last state."""
+    while True:
+        try:
+            answer = fetch(run)
+        except urllib.error.URLError as error:
+            print(f"A check was not answered: {error}")
+        else:
+            state = json.loads(answer)["state"] if answer is not None else "unknown"
+            if state not in {"queued", "running"}:
+                return state
+        time.sleep(every)
 
 
 def read_model(folder: Path) -> dict:
@@ -190,6 +237,16 @@ def main() -> None:
         command.add_argument("url", help="address of the app, ending in /")
         command.add_argument("folder", type=Path)
         command.set_defaults(run=lambda a, f=function: f(a.url, a.folder))
+        if name == "model":
+            command.add_argument("--version", default="2p09")
+            command.add_argument("--extent", type=float, default=20, help="km")
+            command.add_argument("--depth", type=float, default=10, help="km")
+            command.add_argument("--every", type=float, default=2, help="seconds")
+            command.set_defaults(
+                run=lambda a: generate_model(
+                    a.url, a.folder, a.version, a.extent, a.depth, a.every
+                )
+            )
     command = commands.add_parser("compare-models", help=compare_models.__doc__)
     command.add_argument("one", type=Path)
     command.add_argument("two", type=Path)

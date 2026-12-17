@@ -8,7 +8,18 @@ Release 1 was installed by Andrew on 17 December 2026 at 20:13 NZDT, as release
 the old drive mounted, the public site is equal to the copy saved before the
 move, and a small model is bit-identical to the reference. To go back:
 `sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261218/rollback-public.sh`.
-Releases 2 and 3 have not been started.
+
+Release 2 was installed by Andrew on 18 December 2026 at 07:18 NZDT, as release
+20261219. Checked afterwards through the public address: the nine versions are
+listed with 2.09 selected, every file of the page is equal to the reviewed
+image, a small model is bit-identical to the one from the preview, and a model
+of 2.5 million points, which release 1 could not deliver, arrived after 161 s.
+The page had estimated 137 s. On Mantle, no process of the app has the old
+drive mounted. Andrew then generated a larger model with the page's button. To
+go back to release 1:
+`sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261219/rollback-public.sh`.
+
+Release 3 has not been started.
 
 ## Why
 
@@ -31,8 +42,9 @@ that it is good; they are not asking for new features.
 3. Each release is pinned (image IDs, data commit), installed by a reviewed
    script that Andrew runs with sudo, and can be rolled back, following the
    pattern of `nzgd_map` (`~/src/nzgd_map/docker/mantle/`).
-4. The site offers every model version in `velocity_modelling` main, built
-   with the current engine and data.
+4. The site offers every model version in `velocity_modelling` main that can be
+   generated with the current engine and data. On 17 December 2026 that is all
+   but 3.01 EP2025 (see release 2).
 5. Known faults are fixed.
 
 ## Non-goals
@@ -40,8 +52,9 @@ that it is good; they are not asking for new features.
 - New features or a changed look. Apart from the longer model list, the
   corrected Min Vs label and downloads that `unzip` can open, a user should
   notice no difference.
-- A job queue, user accounts, or any change to how a model is requested and
-  downloaded.
+- User accounts, or a list of past models. (Changing how a model is requested
+  was a non-goal until 17 December 2026, when Andrew approved the fix for long
+  runs in release 2.)
 - Changing the reverse proxy on 2p (`ucquakecore2p`). The app keeps Mantle
   port 8888, so 2p's configuration stays as it is.
 - Moving rootless Docker's own storage off the system disk.
@@ -163,8 +176,6 @@ that it is good; they are not asking for new features.
 - `logger.info("Received config data:", config_data)` is a malformed logging
   call.
 - "Min Vs (m/s)" takes km/s (default 0.5).
-- `js/locationUpload.js` is loaded but its page elements do not exist, so it
-  throws on every page load.
 - Display names are title-cased: `3p01_EP2025` would show as "3.01 Ep2025".
 - `leaflet` and `leaflet-auto-graticule` are imported from esm.sh without a
   version.
@@ -220,7 +231,7 @@ that it is good; they are not asking for new features.
     │   ├── rollback-public.sh
     │   └── SHA256SUMS
     ├── data/nzcvm_data-<commit>/              root:root, world-readable, never modified
-    └── scratch/                               nzcvm_webapp:nzcvm_webapp 700 (release 3)
+    └── scratch/                               nzcvm_webapp:nzcvm_webapp 700 (release 2)
 ```
 
 `web_apps` is a plain directory like everything else on that drive, not a
@@ -260,7 +271,7 @@ Modelled on `nzgd_map`'s, adapted to two containers run by compose.
   `RequiresMountsFor=` the app folder, `Restart=always`, `RestartSec=15` and
   `StartLimitIntervalSec=0`. Together with `prepare`'s mount check, a start
   that comes too early at boot fails and is retried until the drive is there.
-- `install-public.sh [--check] [--update]`: run with sudo on Mantle from a
+- `install-public.sh [--check]`: run with sudo on Mantle from a
   staging folder. It verifies `SHA256SUMS`, the account's uid and gid, the
   mount, free space on the system disk (at least 3 GiB before loading an
   image), the data manifest and the image IDs; installs the release folder
@@ -328,13 +339,14 @@ Expected outage: about a minute.
 
 ### Release 2: current engine, data and models
 
-- **Backend image.** `python:3.12-slim-bookworm`, built in two stages, with
+- **Backend image.** `python:3.12-slim-bookworm`, with
   `velocity-modelling==2026.10.2` from PyPI and every dependency locked with
-  hashes. No Alpine source builds. The app finds `velocity_modelling`'s
+  hashes. `qcore-utils[cli]` is listed too: the engine needs it but does not ask
+  for it. No Alpine source builds. The app finds `velocity_modelling`'s
   `model_versions` folder from the installed package, not a hard-coded path,
   and writes generated outlines to its own folder, not into `site-packages`.
 - **Frontend image.** As now, with the CDN imports pinned to
-  `leaflet@1.9.4` and `leaflet-auto-graticule@2.0.0`.
+  `leaflet@1.9.4` and `leaflet-auto-graticule@2.0.0?deps=leaflet@1.9.4`.
 - **Data.** `nzcvm_data` at `c547c43`, installed beside the old data folder
   as `data/nzcvm_data-c547c43/` by the same two-clone check.
 - **Where images are built.** Builds, timing runs, the preview checks and
@@ -342,20 +354,43 @@ Expected outage: about a minute.
   `docker info` reaches as `arr65`, so the image exported is the one tested.
   Unlike `nzgd_map`'s scripts, these do not use `/var/run/docker.sock` or
   sudo.
-- **Model list.** All ten versions in `velocity_modelling` main, taken from
-  the installed package, not from a list kept in this repo. A version whose
-  definition has no basins is listed and shows no outlines on the map. A
-  version that has basins but whose outlines cannot be built is a fault: it
-  is not listed and the error is logged, and since the preview requires
-  exactly the ten names, a release in that state cannot pass. If any of the
-  ten cannot be produced correctly, release 2 stops and the problem goes to
-  Andrew; a version is not dropped quietly. Names keep the
-  descriptor's capitals and read "3.01 EP2025", "3.01 EP2020", "3.01 EP2010",
-  "2.09", "2.09 no basin", "2.08", "2.07", "2.06", "2.03", "2.02", in that
-  order: newest version first, and within 3.01 the newest tomography first.
-  The first entry, 3.01 EP2025, is the one selected when the page loads.
-- **Min Vs label** corrected to km/s. `locationUpload.js` and its script tag
-  removed.
+- **Model list.** Nine versions, in this order: "3.01 EP2020", "3.01 EP2010",
+  "2.09", "2.09 no basin", "2.08", "2.07", "2.06", "2.03", "2.02". The page
+  starts with 2.09 selected, as now. They are taken from the installed package,
+  not from a list kept in this repo; names keep the descriptor's capitals.
+  - *3.01 EP2025 is left out for now*, as Andrew decided on 17 December 2026. Its
+    tomography is missing from the registry in `nzcvm_data` main since commit
+    `c69d838`, so the engine cannot generate it. Putting the entry back is not
+    enough: the data file on main does not match it and fails that repository's
+    tests. A newer file on the unmerged branch `NZVM3p01` passes them. A version
+    whose tomography the data does not have is not listed, and the reason is
+    logged. EP2025 can be added in a later release, once its data is on main.
+  - A version whose definition has no basins is listed and shows no outlines.
+  - The preview requires exactly the nine names. Any other version that cannot
+    be produced stops release 2 and goes to Andrew; none is dropped quietly.
+- **Min Vs label** corrected to km/s. The "Upload Locations" panel stays: an
+  earlier version of this design took `locationUpload.js` for dead code, but it
+  builds its own panel and works (checked on the live page, 17 December 2026).
+- **Long runs.** Cloudflare, in front of the public address, gives up on a
+  request that has no answer after about two minutes, so a model that takes
+  longer never reaches the user (seen on 17 December 2026: HTTP 524 after 125 s
+  for a model that took 218 s). The page therefore starts a run, asks every few
+  seconds whether it is ready, and then downloads it. To the user it looks as
+  before: the same button, countdown and download.
+  - `POST run-nzcvm` answers at once with a run's ID. `GET run-nzcvm/<id>` gives
+    its state: queued, running, done or failed. `GET run-nzcvm/<id>/download`
+    gives the zip.
+  - At most two models are generated at once, as now. A third waits, and the
+    page says so.
+  - A run is stopped after two hours. The page still refuses a model that it
+    estimates at an hour or more.
+  - A finished model is kept for 24 hours and then removed. Runs do not survive
+    a restart of the service; the page then asks the user to start again.
+  - Anyone who calls `run-nzcvm` from a script and expects a zip in the answer
+    must change the script.
+- **Scratch folder.** Runs are kept in `scratch/` on the new drive, mounted into
+  the backend. It is emptied when the service starts. Downloads are streamed
+  from there, however slow the connection.
 - **Zip format.** The download is compressed with Deflate, not LZMA, so that
   Linux's `unzip` and other common tools can open it. Andrew asked for this on
   17 December 2026. The preview checks that `unzip` extracts a download and
@@ -366,18 +401,22 @@ Expected outage: about a minute.
   needed before release. There stays one constant for all versions, as now.
   The preview times every version on the same grid; if any is slower per
   point than 2.09, the constant is set from the slowest, so the estimate and
-  the one-hour limit err on the safe side.
+  the one-hour limit err on the safe side. Measured on 17 December 2026 with
+  2.5 million points: 2.09 took 139 s in the old image and 110 s in the new one,
+  and no version was slower, so 6.1e-5 becomes 4.9e-5. The page's default grid,
+  which was just over the limit, is then accepted.
 - **Checks before export**, by a preview script on the workstation that
   builds both images, runs them with the pinned data and tests over HTTP:
-  the page and its scripts load; the model list is exactly the ten names in
+  the page and its scripts load; the model list is exactly the nine names in
   order; every outline file loads (empty for the no-basin version); a small
   model is generated for every version and each zip holds a readable HDF5
   with the expected grid shape; and for one version the result equals what
   `velocity-modelling` 2026.10.2 produces from the same config when run
   directly.
 - **Release.** Both images are exported as tarballs, staged with checksums,
-  and installed with `install-public.sh --update`. Rollback returns to
-  release 1 on the new drive.
+  and installed with `install-public.sh`, which from now on only replaces one
+  release with the next: the version that took over from the old deployment
+  stays in release 1's folder. Rollback returns to release 1 on the new drive.
 - Once release 2 has been confirmed in use, a separate reviewed step removes
   the kept `-pre-move` containers and the two old images from the account's
   Docker store, to recover space on the system disk.
@@ -416,10 +455,10 @@ development. `2p_nginx_config.conf` stays as the record of 2p's configuration.
 - One run-time constant for all versions, set from the slowest.
 - A version that cannot be produced correctly stops release 2; it is not
   dropped.
-- The default version becomes 3.01 EP2025, and the list order is as given
-  above. Andrew confirmed the default on 17 December 2026.
-- Left out on purpose: a job queue, moving Docker's storage off the system
-  disk, and the unmerged model versions.
+- The list order is as given above. The default stays 2.09 until 3.01 EP2025
+  can be offered, as Andrew decided on 17 December 2026.
+- Left out on purpose: moving Docker's storage off the system disk, and the
+  unmerged model versions.
 
 ## Left to the builder
 

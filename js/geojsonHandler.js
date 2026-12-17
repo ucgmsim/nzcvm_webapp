@@ -49,6 +49,7 @@ function populateModelVersionDropdown() {
         if (modelVersion.version) {
             option.dataset.modelVersion = modelVersion.version.replace('p', '.');
         }
+        option.selected = Boolean(modelVersion.default);
         dropdown.appendChild(option);
     });
 }
@@ -208,7 +209,7 @@ document.addEventListener('DOMContentLoaded', async function () {
     // First load available model versions from backend
     await loadAvailableModelVersions();
 
-    // Then load the initial GeoJSON based on the first available option
+    // Then load the initial GeoJSON based on the selected option
     const dropdown = document.getElementById('model-version');
     if (dropdown.options.length > 0) {
         loadGeoJSONByModelVersion(dropdown.value);

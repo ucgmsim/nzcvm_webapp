@@ -7,7 +7,10 @@ This script:
 2. Finds corresponding GeoJSON basin outline files in nzcvm_data/regional directory
 3. Combines all GeoJSON files for each model version
 4. Optionally simplifies geometries to reduce file size while preserving shape quality
-5. Outputs combined GeoJSON files to generated_basin_geojsons/
+5. Outputs combined GeoJSON files to the folder given with --output
+
+A version without basins gets a file without features. A version whose tomography
+is not in the data gets no file, because the engine could not generate it.
 
 Geometry Simplification:
 The script includes advanced coordinate simplification using the Douglas-Peucker algorithm
@@ -23,28 +26,22 @@ and precision reduction to significantly reduce file sizes while maintaining vis
 Usage Examples:
 
 Main Usage - Generate All Model Outline Files:
-    python generate_model_outlines.py
-    python generate_model_outlines.py generate
-    python generate_model_outlines.py --path /path/to/velocity_modelling
-    python generate_model_outlines.py generate --path /path/to/velocity_modelling
-
-    This will process all YAML model version files, find GeoJSON basin outline files,
-    combine all files for each model version, and create .geojson files
-    in ../generated_basin_geojsons/
+    python generate_model_outlines.py generate --output DIR
+    python generate_model_outlines.py generate --output DIR --path /path/to/velocity_modelling
 
 Simplification Options:
-    python generate_model_outlines.py --tolerance 0.01 --precision 3
+    python generate_model_outlines.py generate --output DIR --tolerance 0.01 --precision 3
         Very aggressive simplification for smallest files (~111m accuracy)
 
-    python generate_model_outlines.py --no-simplify
+    python generate_model_outlines.py generate --output DIR --no-simplify
         Disable simplification for maximum accuracy (larger files)
 
-    python generate_model_outlines.py --tolerance 0.005 --precision 4
+    python generate_model_outlines.py generate --output DIR --tolerance 0.005 --precision 4
         Moderate simplification (~11m accuracy)
 
 Note: The path to the nzcvm_data directory does not need to be specified as it is taken from
-the NZCVM_DATA_ROOT environment variable. The --path option specifies the path to the
-velocity_modelling directory containing model_versions/ and generated_basin_geojsons/
+the NZCVM_DATA_ROOT environment variable. The --path option specifies a velocity_modelling
+directory containing model_versions/, if not that of the installed package.
 
 Additional Commands:
     python generate_model_outlines.py compare file1.geojson file2.geojson
@@ -55,20 +52,19 @@ Additional Commands:
 
     python generate_model_outlines.py --version
         Show version information
-
-    --path / -p: Specify the path to the velocity_modelling directory containing
-                 nzcvm_data/, model_versions/, and generated_basin_geojsons/ folders.
-                 If not specified, defaults to the parent directory of the script.
 """
 
 import gzip
 import json
 import os
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import typer
 import yaml
+
+from nzcvm_webapp.nzcvm_webapp_backend.model_versions import missing_tomography
+from velocity_modelling.constants import MODEL_VERSIONS_ROOT
 
 # Create the Typer app
 app = typer.Typer(
@@ -118,17 +114,17 @@ def simplify_coordinates(
         x2, y2 = line_end
 
         # Calculate the distance from point to line
-        A = x2 - x1
-        B = y2 - y1
-        C = x1 * y2 - x2 * y1
+        dx = x2 - x1
+        dy = y2 - y1
+        cross = x1 * y2 - x2 * y1
 
         # Check if the line segment has zero length (start and end points are the same)
-        denominator = A * A + B * B
+        denominator = dx * dx + dy * dy
         if denominator == 0:
             # Line segment has zero length, return distance to the point
             return ((x0 - x1) ** 2 + (y0 - y1) ** 2) ** 0.5
 
-        distance = abs(A * y0 - B * x0 + C) / (denominator**0.5)
+        distance = abs(dx * y0 - dy * x0 + cross) / (denominator**0.5)
         return distance
 
     def douglas_peucker(
@@ -270,7 +266,7 @@ def simplify_geometry(
 
             return geometry
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 # An outline in full detail is still an outline
         # If simplification fails, return the original geometry with just precision reduction
         print(
             f"Warning: Simplification failed for geometry type {geometry.get('type', 'unknown')}: {e}"
@@ -331,7 +327,7 @@ def simplify_geojson_features(
 
     for feature in features:
         simplified_feature = feature.copy()
-        if "geometry" in feature and feature["geometry"]:
+        if feature.get("geometry"):
             simplified_feature["geometry"] = simplify_geometry(
                 feature["geometry"], tolerance, precision
             )
@@ -414,7 +410,7 @@ def find_basin_files(basin_name: str, regional_dir: str) -> list[str]:
     return []
 
 
-def ensure_geojson_exists(file_path: str) -> Optional[str]:
+def ensure_geojson_exists(file_path: str) -> str | None:
     """
     Ensure a GeoJSON file exists and return its path.
 
@@ -480,7 +476,7 @@ def combine_geojson_files(
         combine_geojson_inline(
             geojson_files, output_path, simplify, tolerance, precision
         )
-    except Exception as e:  # noqa: BLE001 # Re-raise as RuntimeError for consistent error handling
+    except Exception as e:  # Re-raise as RuntimeError for consistent error handling
         raise RuntimeError(f"Error combining GeoJSON files: {e}") from e
 
 
@@ -502,15 +498,17 @@ def compress_geojson(geojson_path: str) -> None:
 
     print(f"Compressing {geojson_path} to {compressed_path}")
     try:
-        with open(geojson_path, "rb") as f_in:
-            with gzip.open(compressed_path, "wb") as f_out:
-                f_out.writelines(f_in)
+        with (
+            open(geojson_path, "rb") as f_in,
+            gzip.open(compressed_path, "wb") as f_out,
+        ):
+            f_out.writelines(f_in)
         print(f"Successfully created {compressed_path}")
 
         # Delete the original GeoJSON file after successful compression
         Path(geojson_path).unlink()
         print(f"Deleted original file {geojson_path}")
-    except Exception as e:  # noqa: BLE001 # Re-raise as RuntimeError for consistent error handling
+    except Exception as e:  # Re-raise as RuntimeError for consistent error handling
         raise RuntimeError(f"Error compressing {geojson_path}: {e}") from e
 
 
@@ -518,12 +516,16 @@ def process_model_version(
     yaml_file: str,
     regional_dir: str,
     output_dir: str,
+    registry: dict[str, Any],
     simplify: bool = True,
     tolerance: float = 0.001,
     precision: int = 5,
 ) -> None:
     """
     Process a single model version YAML file with optional simplification.
+
+    A version that has no basins gets a file without features. A version that
+    the engine cannot generate gets none, so that the app does not offer it.
 
     Parameters
     ----------
@@ -533,6 +535,8 @@ def process_model_version(
         Path to the regional directory containing basin data.
     output_dir : str
         Path to the output directory for generated files.
+    registry : dict[str, Any]
+        The contents of the data's nzcvm_registry.yaml.
     simplify : bool, default=True
         Whether to apply coordinate simplification
     tolerance : float, default=0.001
@@ -543,7 +547,8 @@ def process_model_version(
     Raises
     ------
     RuntimeError
-        If no valid GeoJSON files are found or if processing fails.
+        If the data lacks the version's tomography, if it has basins but no
+        valid GeoJSON files are found for them, or if processing fails.
     """
     print(f"\nProcessing {yaml_file}")
 
@@ -551,9 +556,26 @@ def process_model_version(
     yaml_path = Path(yaml_file)
     version_name = yaml_path.stem
 
+    with open(yaml_file, "r") as f:
+        missing = missing_tomography(yaml.safe_load(f), registry)
+    if missing:
+        raise RuntimeError(
+            f"{version_name} is left out: the data has no tomography {', '.join(missing)}"
+        )
+
     # Read the basin names from the YAML file
     basin_names = read_yaml_model_version(yaml_file)
     print(f"Found {len(basin_names)} basins in {version_name}: {basin_names}")
+
+    # Define output paths in the dedicated output directory - keep as uncompressed JSON
+    combined_geojson_path = str(Path(output_dir) / f"{version_name}_basins.geojson")
+
+    if not basin_names:
+        write_geojson_to_file(
+            {"type": "FeatureCollection", "features": []}, combined_geojson_path
+        )
+        print(f"Successfully processed {yaml_file} - it has no basins")
+        return
 
     # Find corresponding GeoJSON basin files
     valid_geojson_files = []
@@ -578,9 +600,6 @@ def process_model_version(
 
     print(f"Processing {len(valid_geojson_files)} valid GeoJSON files")
 
-    # Define output paths in the dedicated output directory - keep as uncompressed JSON
-    combined_geojson_path = str(Path(output_dir) / f"{version_name}_basins.geojson")
-
     # Combine all GeoJSON files with simplification
     combine_geojson_files(
         valid_geojson_files, combined_geojson_path, simplify, tolerance, precision
@@ -593,10 +612,12 @@ def process_model_version(
 
 
 def main(
-    velocity_modelling_path: Optional[str] = None,
+    velocity_modelling_path: str | None = None,
     simplify: bool = True,
     tolerance: float = 0.001,
     precision: int = 5,
+    *,
+    output_dir: str,
 ) -> None:
     """
     Main function to process all model version files with optional simplification.
@@ -604,14 +625,16 @@ def main(
     Parameters
     ----------
     velocity_modelling_path : Optional[str], default=None
-        Path to the velocity_modelling directory. If None, uses the parent
-        directory of the script.
+        Path to the velocity_modelling directory. If None, uses the installed
+        package.
     simplify : bool, default=True
         Whether to apply coordinate simplification to reduce file size
     tolerance : float, default=0.001
         Douglas-Peucker simplification tolerance (smaller = more detail)
     precision : int, default=5
         Coordinate precision in decimal places (5 ≈ 1.1m accuracy)
+    output_dir : str
+        Folder for the generated files. It is made if it does not exist.
 
     Raises
     ------
@@ -633,16 +656,11 @@ def main(
         if not velocity_modelling_dir.exists():
             print(f"Error: Provided path does not exist: {velocity_modelling_dir}")
             raise typer.Exit(1)
-
+        model_versions_dir = velocity_modelling_dir / "model_versions"
     else:
-        script_path = Path(__file__).resolve()
-        velocity_modelling_dir = script_path.parent.parent
+        model_versions_dir = MODEL_VERSIONS_ROOT
 
-    model_versions_dir = velocity_modelling_dir / "model_versions"
-
-    # Create output directory for generated files
-    output_dir = velocity_modelling_dir / "generated_basin_geojsons"
-    output_dir.mkdir(exist_ok=True)
+    Path(output_dir).mkdir(parents=True, exist_ok=True)
     print(f"Output directory: {output_dir}")
 
     if not model_versions_dir.exists():
@@ -652,6 +670,9 @@ def main(
     if not regional_dir.exists():
         print(f"Error: Regional nzcvm_data directory not found: {regional_dir}")
         raise typer.Exit(1)
+
+    with open(Path(nzcvm_data_root) / "nzcvm_registry.yaml", "r") as f:
+        registry = yaml.safe_load(f)
 
     print(f"Looking for YAML model version files in: {model_versions_dir}")
     print(f"Looking for basin nzcvm_data files in: {regional_dir}")
@@ -675,6 +696,7 @@ def main(
                 model_file,
                 str(regional_dir),
                 str(output_dir),
+                registry,
                 simplify,
                 tolerance,
                 precision,
@@ -1123,8 +1145,11 @@ def compare_cmd(file1_path: str, file2_path: str) -> None:
 
 @app.command("generate")
 def generate_cmd(
-    path: Optional[str] = typer.Option(
-        None, "--path", "-p", help="Path to the velocity_modelling directory"
+    path: str | None = typer.Option(
+        None,
+        "--path",
+        "-p",
+        help="Path to the velocity_modelling directory (default: the installed package)",
     ),
     simplify: bool = typer.Option(
         True,
@@ -1142,13 +1167,15 @@ def generate_cmd(
         "--precision",
         help="Coordinate precision in decimal places (5 ≈ 1.1m accuracy)",
     ),
+    output: str = typer.Option(
+        ..., "--output", "-o", help="Folder for the generated files"
+    ),
 ):
     """
-    Generate all model outline files (default command).
+    Generate all model outline files.
 
     This will process all YAML model version files, find basin outline files,
-    convert txt files to GeoJSON if needed, combine all files for each model
-    version, and create compressed .geojson.gz files.
+    combine all files for each model version, and create .geojson files.
 
     Simplification options can significantly reduce file sizes:
     - tolerance=0.001 (default): Good balance of size vs quality
@@ -1156,7 +1183,7 @@ def generate_cmd(
     - precision=5 (default): ~1.1m accuracy, good for web display
     - precision=4: ~11m accuracy, smaller files for overview maps
     """
-    main(path, simplify, tolerance, precision)
+    main(path, simplify, tolerance, precision, output_dir=output)
 
 
 @app.command("compare")
@@ -1168,44 +1195,16 @@ def compare_command(
     run_comparison_mode(file1, file2)
 
 
-@app.callback(invoke_without_command=True)
+@app.callback(invoke_without_command=True, no_args_is_help=True)
 def main_callback(
-    ctx: typer.Context,
-    version: Optional[bool] = typer.Option(
+    version: bool | None = typer.Option(
         None, "--version", "-v", help="Show version and exit"
     ),
-    path: Optional[str] = typer.Option(
-        None, "--path", "-p", help="Path to the velocity_modelling directory"
-    ),
-    simplify: bool = typer.Option(
-        True,
-        "--simplify/--no-simplify",
-        help="Apply coordinate simplification to reduce file size",
-    ),
-    tolerance: float = typer.Option(
-        0.001,
-        "--tolerance",
-        "-t",
-        help="Simplification tolerance (smaller = more detail)",
-    ),
-    precision: int = typer.Option(
-        5, "--precision", help="Coordinate precision in decimal places"
-    ),
 ):
-    """
-    Generate compressed GeoJSON basin outlines for model versions.
-
-    If no command is specified, runs the default 'generate' command.
-
-    Use --simplify to reduce file sizes while maintaining visual quality.
-    """
+    """Generate GeoJSON basin outlines for model versions, or compare two of them."""
     if version:
         print("generate_model_outlines.py version 1.1 - with coordinate simplification")
         raise typer.Exit()
-
-    if ctx.invoked_subcommand is None:
-        # Default behavior - run the generate command
-        main(path, simplify, tolerance, precision)
 
 
 if __name__ == "__main__":

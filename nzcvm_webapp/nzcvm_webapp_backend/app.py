@@ -3,14 +3,17 @@ End points for the NZCVM webapp backend.
 """
 
 import logging
-import re
-import tempfile
+import os
+import threading
+import time
+import uuid
 from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_file
 from flask_cors import CORS
 
-from nzcvm_webapp.nzcvm_webapp_backend import helpers
+from nzcvm_webapp.nzcvm_webapp_backend import model_versions, runs
+from velocity_modelling.constants import MODEL_VERSIONS_ROOT
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for all routes
@@ -24,12 +27,12 @@ logging.basicConfig(level=logging.INFO)
 logger = app.logger
 
 # --- Configuration ---
-GEOJSON_DIR = Path(
-    "/usr/local/lib/python3.12/site-packages/velocity_modelling/generated_basin_geojsons"
-)
-MODEL_VERSIONS_DIR = Path(
-    "/usr/local/lib/python3.12/site-packages/velocity_modelling/model_versions"
-)
+# Made by startup.sh with generate_model_outlines.py.
+GEOJSON_DIR = Path(os.environ.get("NZCVM_OUTLINES_DIR", "/app/outlines"))
+MODEL_VERSIONS_DIR = MODEL_VERSIONS_ROOT
+# Each request to the old address holds one of the process's 32 threads until its
+# model is done, even if the sender has gone. Most must stay free for others.
+old_requests = threading.BoundedSemaphore(8)
 
 
 # --- Flask Route ---
@@ -41,7 +44,7 @@ def list_model_versions() -> Response:
     -------
     Response
         JSON response containing a list of available model versions with their
-        corresponding GeoJSON files.
+        corresponding GeoJSON files. A version is available if it has one.
     """
     try:
         if not MODEL_VERSIONS_DIR.exists():
@@ -50,67 +53,26 @@ def list_model_versions() -> Response:
         if not GEOJSON_DIR.exists():
             return jsonify({"error": "GeoJSON directory not found"}), 404
 
-        # Find YAML model version files
-        model_versions = []
-        for yaml_path in MODEL_VERSIONS_DIR.glob("*.yaml"):
-            # Extract version from filename (e.g., "2p03.yaml" -> "2p03")
-            version_name = yaml_path.stem
-
-            # Look for corresponding GeoJSON file
-            geojson_filename = f"{version_name}_basins.geojson"
-            geojson_path = GEOJSON_DIR / geojson_filename
-
-            if geojson_path.exists():
-                # Create a more descriptive display version
-                # Convert version format (e.g., "2p03" -> "2.03", "2p03_nelson_only" -> "2.03 Nelson Only")
-                if "_" in version_name:
-                    # Split on underscore to get base version and descriptor
-                    base_version, descriptor = version_name.split("_", 1)
-
-                    # Convert base version format (e.g., "2p03" -> "2.03")
-                    base_display = base_version.replace("p", ".")
-
-                    # Format descriptor (replace underscores with spaces and title case)
-                    formatted_descriptor = descriptor.replace("_", " ").title()
-                    display_version = f"{base_display} {formatted_descriptor}"
-                else:
-                    # No descriptor, just convert base version
-                    base_version = version_name  # Set base_version for versions without descriptors
-                    display_version = base_version.replace("p", ".")
-
-                model_versions.append(
+        available = [
+            path.stem
+            for path in MODEL_VERSIONS_DIR.glob("*.yaml")
+            if (GEOJSON_DIR / f"{path.stem}_basins.geojson").exists()
+        ]
+        return jsonify(
+            {
+                "model_versions": [
                     {
-                        "version": version_name,
-                        "display_version": display_version,
-                        "geojson_file": geojson_filename,
-                        "yaml_file": yaml_path.name,
-                        "base_version": base_version,
+                        "version": version,
+                        "display_version": model_versions.display_name(version),
+                        "geojson_file": f"{version}_basins.geojson",
+                        "yaml_file": f"{version}.yaml",
+                        "base_version": version.split("_")[0],
+                        "default": version == model_versions.DEFAULT_VERSION,
                     }
-                )
-
-        # Custom sorting function to sort by version number (descending) and then by descriptor presence
-        def sort_key(model: dict[str, str]) -> tuple[int, int, int, str]:
-            version_name = model["version"]
-
-            # Extract base version number for primary sorting
-            base_version = model["base_version"]
-            version_match = re.match(r"(\d+)p(\d+)", base_version)
-            if version_match:
-                # Convert to comparable format: higher numbers first
-                major = int(version_match[1])
-                minor = int(version_match[2])
-                version_num = (major, minor)
-            else:
-                # Fallback for non-standard version formats
-                version_num = (0, 0)
-
-            # Secondary sort: models without descriptors first (0), then with descriptors (1)
-            has_descriptor = 1 if "_" in version_name else 0
-
-            # Tertiary sort: alphabetical by full version name for consistent ordering
-            return (-version_num[0], -version_num[1], has_descriptor, version_name)
-
-        return jsonify({"model_versions": sorted(model_versions, key=sort_key)})
+                    for version in model_versions.in_list_order(available)
+                ]
+            }
+        )
 
     except Exception as e:  # noqa: BLE001 # Catch-all for unexpected errors in API endpoint
         logger.error(f"Error listing model versions: {e}")
@@ -211,61 +173,47 @@ def serve_geojson_file(filename: str) -> Response | tuple[Response, int]:
 
         except (json.JSONDecodeError, UnicodeDecodeError) as e:
             logger.error(f"Error parsing file {filename}: {e}")
-            return jsonify({"error": f"Invalid GeoJSON file format: {str(e)}"}), 400
+            return jsonify({"error": f"Invalid GeoJSON file format: {e!s}"}), 400
 
         except PermissionError as e:
             logger.error(f"Permission denied reading file {filename}: {e}")
             return jsonify({"error": "Permission denied accessing file"}), 403
-        except IOError as e:
+        except OSError as e:
             logger.error(f"IO error reading file {filename}: {e}")
             return jsonify({"error": "Error reading file"}), 500
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 # Catch-all for unexpected errors in API endpoint
             logger.error(f"Unexpected error serving file {filename}: {e}")
-            return jsonify({"error": f"Unexpected error: {str(e)}"}), 500
+            return jsonify({"error": f"Unexpected error: {e!s}"}), 500
 
     except Exception as e:  # noqa: BLE001 # Catch-all for unexpected errors in API endpoint
         logger.error(f"Error serving GeoJSON file {filename}: {e}")
         return jsonify({"error": "Failed to serve GeoJSON file"}), 500
 
 
-@app.route("/run-nzcvm", methods=["POST"])
-def handle_run_nzcvm() -> Response | tuple[Response, int]:
-    """Flask route handler for running the NZCVM process.
+def requested_config() -> dict[str, str | float | int]:
+    """Read the engine's configuration from the request.
 
-    Receives configuration data as JSON from a POST request. It validates
-    this data, then uses helper functions to create a configuration file,
-    generates the velocity model, and zips the resulting output files.
-    Finally, it sends this zip file back to the client as a downloadable
-    attachment. If any step fails, it returns a JSON error response with an
-    appropriate HTTP status code.
-
-    The request body must be a JSON object containing the necessary
-    configuration parameters for the NZCVM script. Refer to the
-    `required_fields` list within the function for details on mandatory
-    parameters.
+    The request body must be a JSON object. See ``required_fields`` for the
+    parameters that it must contain.
 
     Returns
     -------
-    Union[Response, Tuple[Response, int]]
-        A Flask Response object containing the zip file for download,
-        or a JSON error response with an appropriate HTTP status code.
+    dict[str, str | float | int]
+        The contents of the engine's configuration file.
 
     Raises
     ------
     werkzeug.exceptions.HTTPException
         (Specifically 400 BadRequest) If the request is not JSON or if
         required configuration fields are missing.
-        Note: Other exceptions from helper functions are caught and typically
-        result in a 500 Internal Server Error response rather than being
-        raised directly from this handler.
     """
     if not request.is_json:
         abort(400, description="Request must be JSON")
 
     config_data = request.get_json()
-    logger.info("Received config data:", config_data)
+    logger.info("Received config data: %s", config_data)
 
-    # Ensure all fields required by the nzcvm.py script are present
+    # Ensure all fields required by the engine are present
     # Use UPPERCASE keys for consistency with the NZCVM script
     required_fields = [
         "CALL_TYPE",
@@ -292,63 +240,115 @@ def handle_run_nzcvm() -> Response | tuple[Response, int]:
 
     # Set OUTPUT_DIR to a fixed path - not exposed via API
     config_data["OUTPUT_DIR"] = "/tmp/nzcvm_output"
+    return config_data
 
-    # Use temporary directories for isolation and easy cleanup
-    with tempfile.TemporaryDirectory() as temp_dir_str:
-        temp_dir = Path(temp_dir_str)
-        # Put the output directory inside the temp directory of the container
-        output_dir = temp_dir / "nzcvm_output"
-        output_dir.mkdir()  # Ensure output dir exists
 
-        # Create the config file within the temp directory
-        config_path = helpers.create_config_file(config_data, temp_dir)
+@app.route("/run-nzcvm/start", methods=["POST"])
+def start_run() -> tuple[Response, int]:
+    """Start generating a model.
 
-        logger.info(
-            f"Attempting to run NZCVM process. Config: {config_path}, Output directory: {output_dir}"
+    Returns
+    -------
+    tuple[Response, int]
+        The run's ID, as ``{"id": ...}``, with the status 202. Ask for the
+        run's state with it, and download the model when that is "done".
+    """
+    return jsonify({"id": runs.start(requested_config())}), 202
+
+
+@app.route("/run-nzcvm", methods=["POST"])
+def generate_and_wait() -> tuple[Response, int]:
+    """Generate a model and answer with it.
+
+    This is how the page asked for a model before release 20261219. Such pages
+    stay open, or in caches, for a while, and scripts may ask this way too. A
+    proxy ends the request if the model takes longer than about two minutes, but
+    the model is generated all the same.
+
+    Returns
+    -------
+    tuple[Response, int]
+        The zip, or an error with the status 500, or 503 if too many such
+        requests are waiting.
+    """
+    config = requested_config()
+    if not old_requests.acquire(blocking=False):
+        error = (
+            "Too many requests are waiting. Reload the page, or use run-nzcvm/start."
         )
-        try:
-            helpers.run_nzcvm_process(config_path, output_dir)
-        except Exception as e:  # noqa: BLE001 # Catch-all for unexpected errors in API endpoint
-            logger.error(f"NZCVM process failed: {e}")
-            return (
-                jsonify(
-                    {"error": "NZCVM process failed. Check server logs for details."}
-                ),
-                500,
-            )
+        return jsonify({"error": error}), 503
+    try:
+        run_id = runs.start(config)
+        while (state := runs.state(run_id)) in {"queued", "running"}:
+            time.sleep(0.5)
+    finally:
+        old_requests.release()
+    if state != "done":
+        error = "NZCVM process failed. Check server logs for details."
+        return jsonify({"error": error}), 500
+    return send_zip(run_id)
 
-        # Check if the output directory has files before zipping
-        if not any(output_dir.iterdir()):
-            logger.warning(
-                f"Output directory '{output_dir}' is empty after process execution."
-            )
-            return (
-                jsonify(
-                    {"error": "NZCVM process completed but produced no output files."}
-                ),
-                500,
-            )
 
-        # Create a copy of the config file the in the output directory so it is
-        # included in the zip file for download
-        _ = helpers.create_config_file(config_data, output_dir)
+@app.route("/run-nzcvm/<uuid:run_id>", methods=["GET"])
+def run_state(run_id: uuid.UUID) -> tuple[Response, int]:
+    """Say what a run is doing.
 
-        # Create zip file path within the temp directory
-        zip_filename = "nzcvm_output.zip"
-        zip_path = temp_dir / zip_filename
+    Parameters
+    ----------
+    run_id : uuid.UUID
+        The run's ID.
 
-        try:
-            helpers.zip_output_files(output_dir, zip_path)
-        except Exception as e:  # noqa: BLE001 # Catch-all for unexpected errors in API endpoint
-            logger.error(f"Error during zipping: {e}")
-            return jsonify({"error": f"Failed to zip output files: {e}"}), 500
+    Returns
+    -------
+    tuple[Response, int]
+        ``{"state": ...}`` with "queued", "running", "done" or "failed", or the
+        status 404 if there is no such run. Runs end with the service, and
+        finished ones are removed after a day.
+    """
+    state = runs.state(str(run_id))
+    response = jsonify({"state": state} if state else {"error": "No such run"})
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200 if state else 404
 
-        logger.info(f"Sending zip file: {zip_path}")
 
-        # Send the zip file back to the client
-        return send_file(
-            zip_path,
-            mimetype="application/zip",
-            as_attachment=True,
-            download_name=zip_filename,
-        )
+@app.route("/run-nzcvm/<uuid:run_id>/download", methods=["GET"])
+def download_run(run_id: uuid.UUID) -> tuple[Response, int]:
+    """Send the zip of a run that is done.
+
+    Parameters
+    ----------
+    run_id : uuid.UUID
+        The run's ID.
+
+    Returns
+    -------
+    tuple[Response, int]
+        The zip, or the status 404 if there is none.
+    """
+    return send_zip(str(run_id))
+
+
+def send_zip(run_id: str) -> tuple[Response, int]:
+    """Answer with a run's zip.
+
+    Parameters
+    ----------
+    run_id : str
+        The run's ID.
+
+    Returns
+    -------
+    tuple[Response, int]
+        The zip, or the status 404 if there is none.
+    """
+    zip_path = runs.zip_path(run_id)
+    if not zip_path.exists():
+        return jsonify({"error": "No such model"}), 404
+    response = send_file(
+        zip_path,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=runs.download_name(run_id),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response, response.status_code

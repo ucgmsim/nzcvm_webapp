@@ -15,11 +15,12 @@ moved. Its old files stay as they are: do not list, read, update or delete them.
 /mnt/new_data/web_apps/nzcvm_webapp/
 ├── releases/<YYYYMMDD>/         one folder per release
 ├── data/nzcvm_data-<commit>/    read-only copy of nzcvm_data at that commit
+├── scratch/                     models, while they are generated and for 24 hours after
 └── staging/                     new releases, waiting to be installed
 ```
 
-A release never changes once it is installed. Its images are named by ID and
-its data by commit, and nothing is downloaded when the service starts. To change
+A release never changes once it is installed. Its images are named by ID and kept
+in its folder, its data is named by commit, and nothing is downloaded when the service starts. To change
 anything, make a new release.
 
 ## Files in this folder
@@ -28,63 +29,92 @@ anything, make a new release.
 | --- | --- |
 | `compose.yml` | The two containers |
 | `container-service.sh` | What the service runs; also starts a trial beside the live site |
-| `install-public.sh` | Checks a release, tries it out, then switches to it |
-| `rollback-public.sh` | Returns to the containers that ran before |
+| `install-public.sh` | Checks a release, tries it out, then replaces the running one with it |
+| `rollback-public.sh` | Returns to the release that ran before |
 | `fetch-data.sh` | Makes a fresh copy of `nzcvm_data` at one commit |
-| `make-bundle.sh` | Gathers a release's files and their checksums |
+| `make-bundle.sh` | Gathers a release's files, images and checksums |
 | `releases/<YYYYMMDD>/` | What is particular to one release: image IDs, data commit and checksums, service file |
+
+## Making a release
+
+1. Copy the last folder in `releases/` to one named after the new release, and
+   change the release's name in `nzcvm_webapp.service` and `deployment.env`.
+   `NZCVM_WEBAPP_PREVIOUS_RELEASE_ID` is the release that runs on Mantle now.
+
+2. If the data changes, make a fresh copy and list its checksums.
+
+   ```bash
+   deploy/mantle/fetch-data.sh COMMIT ~/nzcvm_data-SHORT
+   (cd ~/nzcvm_data-SHORT && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) \
+       > deploy/mantle/releases/RELEASE/data.sha256
+   ```
+
+3. Build both images from the repo's root, and write their IDs, from
+   `docker image inspect --format '{{.Id}}' IMAGE`, into `deployment.env`.
+
+   ```bash
+   docker build -t nzcvm-backend:dev -f nzcvm_webapp/nzcvm_webapp_backend/Dockerfile .
+   docker build -t nzcvm-frontend:dev -f nzcvm_webapp/nzcvm_webapp_frontend/Dockerfile .
+   ```
+
+4. Run the tests (the main readme has the command), then the preview and the
+   rehearsal. Each ends with `PASS` and takes less than ten minutes. They use the
+   real images and data on your own computer's Docker. If you change the code
+   after this, start again from step 3.
+
+   ```bash
+   tests/live/preview_release.sh RELEASE ~/nzcvm_data-SHORT
+   rsync -a mantle:/mnt/new_data/web_apps/nzcvm_webapp/releases/PREVIOUS /tmp/
+   tests/live/rehearse_update.sh /tmp/PREVIOUS ~/nzcvm_data-PREVIOUS RELEASE ~/nzcvm_data-SHORT
+   ```
 
 ## Installing a release
 
-Steps 1 to 3 need no sudo.
+Steps 1 and 2 need no sudo. The example installs release 20261219.
 
-1. On the workstation, run the tests and the rehearsal. The rehearsal uses the
-   real images and data on the workstation's own Docker and takes a few minutes.
-
-   ```bash
-   uv run --no-project --with pytest --with h5py --with numpy pytest tests -q
-   deploy/mantle/fetch-data.sh f8fc1c932e9ab07050856ed320b3236df2487c41 ~/nzcvm_data-f8fc1c9
-   tests/live/rehearse_take_over.sh ~/nzcvm_data-f8fc1c9
-   ```
-
-2. Copy the release to Mantle.
+1. Copy the release to Mantle.
 
    ```bash
-   deploy/mantle/make-bundle.sh 20261218 /tmp/nzcvm_webapp-20261218
-   rsync -a /tmp/nzcvm_webapp-20261218 deploy/mantle/fetch-data.sh \
+   deploy/mantle/make-bundle.sh 20261219 /tmp/nzcvm_webapp-20261219
+   rsync -a /tmp/nzcvm_webapp-20261219 deploy/mantle/fetch-data.sh \
        mantle:/mnt/new_data/web_apps/nzcvm_webapp/staging/
    ```
 
-3. On Mantle, download the data into the staged release.
+2. On Mantle, download the data into the staged release, unless that data is
+   installed already.
 
    ```bash
    cd /mnt/new_data/web_apps/nzcvm_webapp/staging
-   ./fetch-data.sh f8fc1c932e9ab07050856ed320b3236df2487c41 nzcvm_webapp-20261218/nzcvm_data-f8fc1c9
+   ./fetch-data.sh c547c435d020b6a7ebfbd9cf32f24bc009d6b670 nzcvm_webapp-20261219/nzcvm_data-c547c43
    ```
 
-4. On Mantle, check everything. This changes nothing.
+3. On Mantle, check everything. This changes nothing.
 
    ```bash
-   sudo bash /mnt/new_data/web_apps/nzcvm_webapp/staging/nzcvm_webapp-20261218/install-public.sh --check
+   sudo bash /mnt/new_data/web_apps/nzcvm_webapp/staging/nzcvm_webapp-20261219/install-public.sh --check
    ```
 
-5. Run the same command without `--check`. The site is away for less than a
+4. Run the same command without `--check`. The site is away for less than a
    minute. The installer stops before that if any check fails, if the trial of
-   the new release fails, or if somebody's model is being generated. It cannot
-   see a finished model that is still downloading, so choose a quiet moment.
+   the new release fails, or if somebody's model is being generated or waiting.
+   A finished model that is still being downloaded is cut off, so choose a quiet
+   moment.
 
    If the switch itself fails, or the connection is lost, the installer brings
-   the old site back, which can take a few minutes. Its last line says whether
-   that worked.
+   the previous release back, which can take a few minutes. Its last line says
+   whether that worked.
 
-6. Open <https://quakecoresoft.canterbury.ac.nz/nzcvm_webapp/>, check that the
-   basin outlines appear, and generate a small model.
+5. Open <https://quakecoresoft.canterbury.ac.nz/nzcvm_webapp/>, check that the
+   basin outlines appear, and generate a small model. Afterwards, remove the
+   staged copy.
 
-The app's folder and `staging` are made once:
+The images go to the system disk, in `/home/nzcvm_webapp/.local/share/docker`, and
+the installer wants 3 GiB free there. To see the app's images, and to remove one
+that no installed release uses:
 
 ```bash
-sudo install -d -o root -g root -m 755 /mnt/new_data/web_apps/nzcvm_webapp
-sudo install -d -o arr65 -g arr65 -m 700 /mnt/new_data/web_apps/nzcvm_webapp/staging
+sudo -u nzcvm_webapp docker --host unix:///run/user/1009/docker.sock image ls --all
+sudo -u nzcvm_webapp docker --host unix:///run/user/1009/docker.sock image rm IMAGE_ID
 ```
 
 `/mnt/new_data/web_apps/README.txt` lists every app in that folder. Keep this
@@ -92,14 +122,20 @@ app's entry there up to date.
 
 ## Going back
 
+From release 20261219 to the one before it:
+
 ```bash
-sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261218/rollback-public.sh
+sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261219/rollback-public.sh
 ```
 
-This can be run again if it is interrupted. From release 20261218 it returns to
-the containers from before the move, which read their data from the failing RAID.
-The old service file comes back too, and would use the RAID when Mantle next
-starts, so stay there only for as long as it takes to fix the fault.
+This can be run again if it is interrupted. It needs the previous release's
+images, so do not remove them until the new release has proved itself.
+
+Release 20261218 was the move to the new drive. Its own rollback returns to the
+containers from before that, which read their data from the failing RAID. The old
+service file comes back too, and would use the RAID when Mantle next starts. Use
+it only if there is no other way, and only for as long as it takes to fix the
+fault. It needs the stopped containers whose names end in `-pre-move`.
 
 ## Looking after it
 
@@ -109,7 +145,5 @@ journalctl -u nzcvm_webapp.service -n 100     # the containers' own messages are
 ```
 
 The service restarts itself if either container stops, and after a reboot it
-keeps trying until Docker and the drive are ready.
-
-The stopped containers whose names end in `-pre-move` are the way back. Keep
-them until the next release has proved itself.
+keeps trying until Docker and the drive are ready. A restart ends the models that
+are being generated and empties `scratch/`.
