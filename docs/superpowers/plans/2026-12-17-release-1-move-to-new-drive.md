@@ -471,9 +471,9 @@ Expected: ends with "Nothing was changed". If it says the running images differ 
   - `cat /sys/fs/ext4/md127/errors_count` still prints 1023.
   - From the workstation, against the public address: `compare` with `live-before` finds nothing; `model`, then `compare-models` with the reference, finds nothing.
 
-- [ ] **Step 7 (Andrew, browser):** open the public page, check that the outlines draw, and generate and download a small model.
+- [x] **Step 7 (Andrew, browser):** open the public page, check that the outlines draw, and generate and download a small model.
 
-- [ ] **Step 8 (implementer):** update the design's status and the project notes: what was installed, when, and the rollback command. Ask Andrew whether to push the branch and open a pull request.
+- [x] **Step 8 (implementer):** update the design's status and the project notes: what was installed, when, and the rollback command. Ask Andrew whether to push the branch and open a pull request.
 
 If anything is wrong after step 5, Andrew runs:
 
