@@ -111,7 +111,8 @@ for path in sorted(Path(sys.argv[1]).glob("*/velocity_model.h5")):
     with h5py.File(path) as model:
         for name in ("vp", "vs", "rho", "inbasin"):
             values = model[f"properties/{name}"][()]
-            assert values.shape == (25, 50, 50), (path, name, values.shape)
+            # 25 levels, and the one that the engine adds for EMOD3D.
+            assert values.shape == (26, 50, 50), (path, name, values.shape)
             assert np.isfinite(values).all(), (path, name)
             assert name == "inbasin" or values.min() > 0, (path, name)
         basins = np.count_nonzero(model["properties/inbasin"][()])

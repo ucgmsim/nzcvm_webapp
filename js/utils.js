@@ -90,8 +90,9 @@ function calculateGridPoints(extentX, extentY, extentLatlonSpacingKm, extentZmax
     // the original velocity model in code in C.
     const nx = Math.floor((extentXDegrees / spacingDegrees.lon) + 0.5);
     const ny = Math.floor((extentYDegrees / spacingDegrees.lat) + 0.5);
-    // Ensure nz is at least 1 if zmax equals zmin
-    const nz = Math.max(1, Math.floor(((extentZmax - extentZmin) / extentZSpacing) + 0.5));
+    // The engine generates one level more than the depth needs, because EMOD3D does not
+    // read the last one.
+    const nz = Math.floor(((extentZmax - extentZmin) / extentZSpacing) + 0.5) + 1;
 
     // Calculate total number of grid points
     const totalGridPoints = nx * ny * nz;

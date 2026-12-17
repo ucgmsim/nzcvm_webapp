@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Use a running site as a person would, in the installed Chrome.
 
-Run it with ``uv run --no-project --with playwright``. It generates one small
+Run it with ``uv run --no-project --with playwright --with h5py``. It generates one small
 model with the page's own button, and stops at the first thing that is wrong.
 """
 
@@ -10,9 +10,11 @@ import json
 import subprocess
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 from urllib.parse import urljoin
 
+import h5py
 from playwright.sync_api import expect, sync_playwright
 
 BASIN = "path.leaflet-interactive[stroke='#ba0045']"
@@ -67,6 +69,17 @@ def check_page(url: str) -> None:
             download.value.save_as(path)
             subprocess.run(["unzip", "-tqq", str(path)], check=True)
             print(f"The button delivered {path.name}, and unzip can open it.")
+            with zipfile.ZipFile(path) as archive:
+                model = archive.extract("velocity_model.h5", folder)
+            with h5py.File(model) as opened:
+                delivered = opened["properties/vs"].shape
+        shown = tuple(
+            int(page.inner_text(f"#grid-n{axis}-display span").replace(",", ""))
+            for axis in "zyx"
+        )
+        if shown != delivered:
+            raise SystemExit(f"The page shows the grid {shown}; it got {delivered}.")
+        print(f"The model has the grid that the page shows: {delivered}.")
         chrome.close()
     if errors:
         raise SystemExit(f"The page's scripts failed: {errors}")

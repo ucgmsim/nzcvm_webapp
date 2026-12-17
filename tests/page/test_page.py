@@ -174,6 +174,14 @@ def test_default_grid_is_accepted(page: Page, site: StandInSite):
     assert site.requests[0]["EXTENT_X"] == 300
 
 
+def test_grid_has_the_depth_level_that_the_engine_adds(page: Page):
+    """20 km at 0.4 km is 50 columns; 10 km deep is 25 levels, and one more."""
+    set_small_grid(page)
+    expect(page.locator("#grid-nx-display span")).to_have_text("50")
+    expect(page.locator("#grid-nz-display span")).to_have_text("26")
+    expect(page.locator("#grid-total-display span")).to_have_text("65,000")
+
+
 def test_model_estimated_at_an_hour_is_refused(page: Page, site: StandInSite):
     page.fill("#xy-spacing", "0.3")
     generate(page)
