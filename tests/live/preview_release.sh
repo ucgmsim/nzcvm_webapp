@@ -115,7 +115,8 @@ for path in sorted(Path(sys.argv[1]).glob("*/velocity_model.h5")):
             assert values.shape == (26, 50, 50), (path, name, values.shape)
             assert np.isfinite(values).all(), (path, name)
             assert name == "inbasin" or values.min() > 0, (path, name)
-        basins = np.count_nonzero(model["properties/inbasin"][()])
+        # The engine gives each cell the number of its basin, or -1.
+        basins = np.count_nonzero(model["properties/inbasin"][()] >= 0)
         assert (basins == 0) == (path.parent.name == "2p09_no_basin"), (path, basins)
 print("Every model has the right shape and only sensible values.")
 PY
