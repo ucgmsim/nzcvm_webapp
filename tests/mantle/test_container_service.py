@@ -1,0 +1,156 @@
+"""Run the whole service script against stand-in commands."""
+
+import pytest
+from conftest import BACKEND_ID, FRONTEND_ID, OLD_BACKEND, SERVICE, Mantle
+
+
+def without_old_containers(mantle: Mantle) -> None:
+    mantle.update(containers={})
+
+
+def service(mantle: Mantle, action: str):
+    return mantle.run(mantle.release / "container-service.sh", action)
+
+
+def compose_calls(mantle: Mantle, verb: str) -> list:
+    return [r for r in mantle.records if "compose" in r.argv and verb in r.argv]
+
+
+def test_prepare_waits_for_docker(mantle: Mantle):
+    mantle.install_release()
+    without_old_containers(mantle)
+    mantle.update(docker_delays=2)
+    result = service(mantle, "prepare")
+    assert result.returncode == 0, result.stderr
+    assert len([c for c in mantle.calls if c[0] == "docker" and "info" in c]) == 3
+
+
+def test_prepare_fails_before_docker_when_drive_is_not_mounted(mantle: Mantle):
+    mantle.install_release()
+    mantle.update(mounted=False)
+    before = mantle.snapshot()
+    result = service(mantle, "prepare")
+    assert result.returncode == 1
+    assert "/mnt/new_data is not mounted" in result.stderr
+    assert not any(c[0] == "docker" for c in mantle.calls)
+    assert mantle.snapshot() == before
+
+
+@pytest.mark.parametrize("missing", [BACKEND_ID, FRONTEND_ID])
+def test_prepare_fails_when_an_image_is_missing(mantle: Mantle, missing: str):
+    mantle.install_release()
+    without_old_containers(mantle)
+    mantle.update(images=[i for i in (BACKEND_ID, FRONTEND_ID) if i != missing])
+    result = service(mantle, "prepare")
+    assert result.returncode == 1
+    assert missing in result.stderr
+
+
+def test_prepare_fails_when_data_registry_is_unreadable(mantle: Mantle):
+    mantle.install_release()
+    without_old_containers(mantle)
+    (mantle.data / "nzcvm_registry.yaml").unlink()
+    result = service(mantle, "prepare")
+    assert result.returncode == 1
+    assert "nzcvm_registry.yaml" in result.stderr
+
+
+def test_prepare_removes_what_this_service_left_behind(mantle: Mantle):
+    mantle.install_release()
+    left = {**OLD_BACKEND, "label": SERVICE, "project": "nzcvm_webapp_release"}
+    mantle.update(containers={"nzcvm_webapp_backend": {**left, "status": "exited"}})
+    assert service(mantle, "prepare").returncode == 0
+    assert mantle.state["containers"] == {}
+
+
+@pytest.mark.parametrize("action", ["prepare", "stop", "cleanup"])
+def test_container_without_our_label_is_left_alone(mantle: Mantle, action: str):
+    mantle.install_release()
+    before = mantle.state["containers"]
+    result = service(mantle, action)
+    assert result.returncode == 1
+    assert "nzcvm_webapp_backend" in result.stderr
+    assert mantle.state["containers"] == before
+
+
+@pytest.mark.parametrize("action", ["stop", "cleanup"])
+def test_nothing_to_stop_is_not_an_error(mantle: Mantle, action: str):
+    mantle.install_release()
+    without_old_containers(mantle)
+    assert service(mantle, action).returncode == 0
+
+
+def test_run_is_foreground_and_stops_when_either_container_exits(mantle: Mantle):
+    mantle.install_release()
+    without_old_containers(mantle)
+    assert service(mantle, "run").returncode == 0
+    (up,) = compose_calls(mantle, "up")
+    at = up.argv.index("compose")
+    assert up.argv[at + 1 : at + 3] == ["-p", "nzcvm_webapp_release"]
+    assert "--abort-on-container-exit" in up.argv and "-d" not in up.argv
+    assert up.env["NZCVM_WEBAPP_DATA_DIR"] == str(mantle.data)
+    containers = mantle.state["containers"]
+    assert containers["nzcvm_webapp_backend"]["image"] == BACKEND_ID
+    assert containers["nzcvm_webapp_frontend"]["image"] == FRONTEND_ID
+    assert containers["nzcvm_webapp_frontend"]["port"] == "8888"
+
+
+@pytest.mark.parametrize(
+    "status, health, expected",
+    [
+        ("running", "healthy", 0),
+        ("running", "unhealthy", 1),
+        ("exited", "unhealthy", 1),
+    ],
+)
+def test_healthy_reports_the_frontend(
+    mantle: Mantle, status: str, health: str, expected: int
+):
+    mantle.install_release()
+    without_old_containers(mantle)
+    service(mantle, "run")
+    containers = mantle.state["containers"]
+    containers["nzcvm_webapp_frontend"].update(status=status, health=health)
+    mantle.update(containers=containers)
+    assert service(mantle, "healthy").returncode == expected
+
+
+def test_trial_uses_its_own_names_project_and_port(mantle: Mantle):
+    mantle.install_release()
+    before = mantle.state["containers"]
+    result = service(mantle, "trial")
+    assert result.returncode == 0, result.stderr
+    (up,) = compose_calls(mantle, "up")
+    assert up.env["NZCVM_WEBAPP_NAME_PREFIX"] == "trial-"
+    assert up.env["NZCVM_WEBAPP_PUBLISH"] == "127.0.0.1:18888"
+    assert "nzcvm_webapp_trial" in up.argv
+    assert mantle.state["containers"] == before
+
+
+@pytest.mark.parametrize("fault", ["trial_unhealthy", "wrong_model_list"])
+def test_failed_trial_removes_its_containers(mantle: Mantle, fault: str):
+    mantle.install_release()
+    mantle.update(faults=[fault])
+    before = mantle.state["containers"]
+    result = service(mantle, "trial")
+    assert result.returncode == 1
+    assert mantle.state["trials"] == 1
+    assert mantle.state["containers"] == before
+
+
+def test_trial_replaces_one_that_was_cut_short(mantle: Mantle):
+    mantle.install_release()
+    left = {**OLD_BACKEND, "label": SERVICE, "project": "nzcvm_webapp_trial"}
+    before = mantle.state["containers"]
+    mantle.update(containers={**before, "trial-nzcvm_webapp_backend": left})
+    assert service(mantle, "trial").returncode == 0
+    assert mantle.state["containers"] == before
+
+
+@pytest.mark.parametrize("args", [[], ["restart"], ["stop", "now"]])
+def test_bad_usage_is_refused(mantle: Mantle, args: list[str]):
+    mantle.install_release()
+    result = mantle.run(mantle.release / "container-service.sh", *args)
+    assert result.returncode == 2
+    assert "Usage" in result.stderr
+    assert mantle.calls == []
