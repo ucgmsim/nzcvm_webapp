@@ -66,9 +66,9 @@ Deleted: `model_versions.py`, `generate_model_outlines.py`, `tests/backend/test_
 - Produces: fixture `data_root` (session scope) in `tests/backend/conftest.py`: a folder with `models/ep2020.zarr`, `models/gully.zarr`, `models/terrace.zarr`, `resources/dem.zarr`, `resources/vs30.zarr`, `resources/coastline.wkb.gz`. It sets nothing in the environment.
 - Produces: `tests/synthetic_data.sh DEST`, which builds that folder with the installed `nzcvm` in about 20 s.
 
-- [ ] **Step 1: Write the requirement lists.** `requirements.txt`: `Flask>=2.0`, `PyYAML>=6.0`, `tomli-w>=1.0`, `nzcvm==<newest>`. `requirements-image.in`: `-r ../../requirements.txt`, `gunicorn>=20.0`, `zfpy!=1.0.1.post0`, with a comment that says why (numcodecs cannot parse that version). `velocity-modelling`, `qcore-utils`, `Flask-CORS` and `typer` go. `pyproject.toml`: `requires-python = ">=3.13"`.
+- [x] **Step 1: Write the requirement lists.** `requirements.txt`: `Flask>=2.0`, `PyYAML>=6.0`, `tomli-w>=1.0`, `nzcvm==<newest>`. `requirements-image.in`: `-r ../../requirements.txt`, `gunicorn>=20.0`, `zfpy!=1.0.1.post0`, with a comment that says why (numcodecs cannot parse that version). `velocity-modelling`, `qcore-utils`, `Flask-CORS` and `typer` go. `pyproject.toml`: `requires-python = ">=3.13"`.
 
-- [ ] **Step 2: Lock them**
+- [x] **Step 2: Lock them**
 
 ```bash
 uv pip compile --generate-hashes --only-binary :all: --python-version 3.13 \
@@ -79,9 +79,9 @@ uv pip compile --generate-hashes --only-binary :all: --python-version 3.13 \
 
 Expected: exit 0; the lock names `nzcvm` and `zfpy==1.0.1`, and not `velocity-modelling`.
 
-- [ ] **Step 3: Write `tests/synthetic_data.sh`.** The commands of the engine's `just synthetic`, run with `nzcvm` from `PATH`, writing the DEM, Vs30 and coastline into `DEST/resources`, the tomography as `DEST/models/ep2020.zarr`, and the basins `gully` and `terrace` into `DEST/models`. The working command list is in `/tmp/claude-1000/s/586883840051/scratchpad/synth/build.sh`; only the destinations differ.
+- [x] **Step 3: Write `tests/synthetic_data.sh`.** The commands of the engine's `just synthetic`, run with `nzcvm` from `PATH`, writing the DEM, Vs30 and coastline into `DEST/resources`, the tomography as `DEST/models/ep2020.zarr`, and the basins `gully` and `terrace` into `DEST/models`. The working command list is in `/tmp/claude-1000/s/586883840051/scratchpad/synth/build.sh`; only the destinations differ.
 
-- [ ] **Step 4: Write the failing test** in `tests/backend/test_engine.py`
+- [x] **Step 4: Write the failing test** in `tests/backend/test_engine.py`
 
 ```python
 def test_engine_generates_a_model_from_the_test_data(data_root, tmp_path):
@@ -91,15 +91,15 @@ def test_engine_generates_a_model_from_the_test_data(data_root, tmp_path):
         assert model["qualities/grid/vs"].shape == (41, 37, 11)
 ```
 
-- [ ] **Step 5: Run it.** `PYTEST tests/backend/test_engine.py -q`. Expected: FAIL, fixture `data_root` not found.
+- [x] **Step 5: Run it.** `PYTEST tests/backend/test_engine.py -q`. Expected: FAIL, fixture `data_root` not found.
 
-- [ ] **Step 6: Write the fixture.** It runs `tests/synthetic_data.sh` once a session into `tmp_path_factory`.
+- [x] **Step 6: Write the fixture.** It runs `tests/synthetic_data.sh` once a session into `tmp_path_factory`.
 
-- [ ] **Step 7: Remove what only the old engine needs.** Delete the three files. In `app.py`, remove the routes `model-versions/list`, `geojson/list` and `geojson/<filename>`, their imports and constants, and `CORS`.
+- [x] **Step 7: Remove what only the old engine needs.** Delete the three files. In `app.py`, remove the routes `model-versions/list`, `geojson/list` and `geojson/<filename>`, their imports and constants, and `CORS`.
 
-- [ ] **Step 8: Run the suite.** `PYTEST -q -n 8`. Expected: PASS. If the shape in step 4 differs, read the output's real shape, check it against the config's extents and resolutions, and correct the test.
+- [x] **Step 8: Run the suite.** `PYTEST -q -n 8`. Expected: PASS. If the shape in step 4 differs, read the output's real shape, check it against the config's extents and resolutions, and correct the test.
 
-- [ ] **Step 9: Commit** — `git commit -m "Depend on the nzcvm engine and build test data with it"`
+- [x] **Step 9: Commit** — `git commit -m "Depend on the nzcvm engine and build test data with it"`
 
 ---
 
@@ -131,9 +131,9 @@ START = {
 }
 ```
 
-- [ ] **Step 1: Copy the section.** `git -C ~/src/workflow show origin/pegasus:workflow/default_parameters/root/defaults.yaml`, the `nzcvm:` section only, into `standard_settings.yaml`, unchanged, under a comment with the repository, the path and the full commit hash.
+- [x] **Step 1: Copy the section.** `git -C ~/src/workflow show origin/pegasus:workflow/default_parameters/root/defaults.yaml`, the `nzcvm:` section only, into `standard_settings.yaml`, unchanged, under a comment with the repository, the path and the full commit hash.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 ```python
 def test_standard_layers_are_the_teams():
@@ -154,10 +154,10 @@ def test_compare_names_a_changed_value(workflow_repo):     # depth_t 350 -> 400 
 
 `workflow_repo` is a git repository in `tmp_path` whose `defaults.yaml` wraps the file's content in `nzcvm:`.
 
-- [ ] **Step 3: Run them.** `PYTEST tests/backend/test_settings.py -q`. Expected: FAIL, no module `settings`.
-- [ ] **Step 4: Implement `settings.py` and `tools/compare_standard.py`.**
-- [ ] **Step 5: Run them.** Expected: PASS. Then `python tools/compare_standard.py ~/src/workflow` prints nothing and exits 0.
-- [ ] **Step 6: Commit** — `git commit -m "Copy the team's standard settings for the engine"`
+- [x] **Step 3: Run them.** `PYTEST tests/backend/test_settings.py -q`. Expected: FAIL, no module `settings`.
+- [x] **Step 4: Implement `settings.py` and `tools/compare_standard.py`.**
+- [x] **Step 5: Run them.** Expected: PASS. Then `python tools/compare_standard.py ~/src/workflow` prints nothing and exits 0.
+- [x] **Step 6: Commit** — `git commit -m "Copy the team's standard settings for the engine"`
 
 ---
 
@@ -201,7 +201,7 @@ How the config is built:
 - profiles: `type = "borehole"`, `depth`, `resolution_z`, `sites` inline, `projection = {"crs": CRS}`.
 - layers: the standard list, in its order. `clamps.vs.min = min_vs`. `clamps.vs.floors` only for sw4 with `vs_floor`, as `[{"elevation": <first doubling depth in m>, "min": 1600.0}]`; otherwise the key is removed. `backus` only with `averaging`, `offshore` only with `offshore`, `ely` only with `taper`, `coastline` only if `offshore` or `taper`. Paths are rewritten from `/nzcvm` to `root`. `model_globs = ["*.zarr"]` with `basins`, else `[TOMOGRAPHY]`.
 
-- [ ] **Step 1: Write the failing tests.** `general()`, `emod3d()`, `sw4()` and `profiles()` are helpers that return a valid body of each purpose with the start values.
+- [x] **Step 1: Write the failing tests.** `general()`, `emod3d()`, `sw4()` and `profiles()` are helpers that return a valid body of each purpose with the start values.
 
 ```python
 @pytest.mark.parametrize("body", [general(), emod3d(), sw4(), profiles()])
@@ -236,11 +236,11 @@ def test_2001_sites_are_refused(): ...
 def test_spacing_larger_than_the_depth_is_refused(): ...
 ```
 
-- [ ] **Step 2: Run them.** `PYTEST tests/backend/test_model_request.py -q`. Expected: FAIL, no module `model_request`.
-- [ ] **Step 3: Implement `parse` and `build_config`.**
-- [ ] **Step 4: Run them.** Expected: PASS.
-- [ ] **Step 5: Fix the rotation.** Add `test_rotation_turns_the_box_clockwise`: a 40 x 20 km general box with `rotation` 30 has, in `VelocityModel.from_config(...).geometry`, a long side whose bearing from north is 120° or 300°, within 1°. It fails or passes; make `azimuth` the function of `rotation` that passes it, and say in a comment what the page's rotation means.
-- [ ] **Step 6: Commit** — `git commit -m "Check a request and build the engine's config from it"`
+- [x] **Step 2: Run them.** `PYTEST tests/backend/test_model_request.py -q`. Expected: FAIL, no module `model_request`.
+- [x] **Step 3: Implement `parse` and `build_config`.**
+- [x] **Step 4: Run them.** Expected: PASS.
+- [x] **Step 5: Fix the rotation.** Add `test_rotation_turns_the_box_clockwise`: a 40 x 20 km general box with `rotation` 30 has, in `VelocityModel.from_config(...).geometry`, a long side whose bearing from north is 120° or 300°, within 1°. It fails or passes; make `azimuth` the function of `rotation` that passes it, and say in a comment what the page's rotation means.
+- [x] **Step 6: Commit** — `git commit -m "Check a request and build the engine's config from it"`
 
 ---
 
@@ -260,7 +260,7 @@ def test_spacing_larger_than_the_depth_is_refused(): ...
 
 `bytes` is the size of the engine's output before zipping. For `zarr` it is the size without compression. Find the bytes per point of each format by measuring, and keep them as named constants. `seconds` is a start-up time plus a time per point; use 10 s and 2e-7 s for now.
 
-- [ ] **Step 1: Write the failing tests.** They set `NZCVM_DATA_ROOT` to `data_root` and use boxes inside the test data (centre 172.3, -43.6; 40 x 36 km).
+- [x] **Step 1: Write the failing tests.** They set `NZCVM_DATA_ROOT` to `data_root` and use boxes inside the test data (centre 172.3, -43.6; 40 x 36 km).
 
 ```python
 @pytest.mark.parametrize("body", [small_general("hdf5"), small_general("zarr"), small_emod3d(), small_sw4(), small_profiles()])
@@ -286,10 +286,10 @@ def test_model_over_the_limit_is_refused(monkeypatch):          # MAX_MODEL_BYTE
 def test_preview_takes_under_two_seconds(): ...
 ```
 
-- [ ] **Step 2: Run them.** Expected: FAIL, no module `preview`.
-- [ ] **Step 3: Implement.** Grids and footprint come from `VelocityModel.from_config(VelocityModelConfig.from_dict(config))`: `.to_datatree()["grids"]` and `.geometry`. The extent comes from `models/<TOMOGRAPHY>`.
-- [ ] **Step 4: Run them.** Expected: PASS.
-- [ ] **Step 5: Commit** — `git commit -m "Tell what a request's model will be, from the engine itself"`
+- [x] **Step 2: Run them.** Expected: FAIL, no module `preview`.
+- [x] **Step 3: Implement.** Grids and footprint come from `VelocityModel.from_config(VelocityModelConfig.from_dict(config))`: `.to_datatree()["grids"]` and `.geometry`. The extent comes from `models/<TOMOGRAPHY>`.
+- [x] **Step 4: Run them.** Expected: PASS.
+- [x] **Step 5: Commit** — `git commit -m "Tell what a request's model will be, from the engine itself"`
 
 ---
 
@@ -301,7 +301,7 @@ def test_preview_takes_under_two_seconds(): ...
 **Interfaces:**
 - Produces: `write(models: Path, destination: Path) -> int`, the number of features; `python -m nzcvm_webapp.nzcvm_webapp_backend.outlines DESTINATION` writes for `settings.data_root() / "models"`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_each_basin_has_a_feature_with_its_name(data_root, tmp_path):
@@ -314,10 +314,10 @@ def test_simplified_outline_stays_close(tmp_path): ...     # Hausdorff distance 
 def test_mesh_without_an_outline_is_left_out(tmp_path): ...
 ```
 
-- [ ] **Step 2: Run them.** Expected: FAIL, no module `outlines`.
-- [ ] **Step 3: Implement.** `nzcvm.models.mesh.read_mesh_geometry`, pyproj to WGS84, shapely `simplify` with a tolerance that rises until the file fits, coordinates rounded to 5 decimals.
-- [ ] **Step 4: Run them.** Expected: PASS.
-- [ ] **Step 5: Commit** — `git commit -m "Draw the basins' outlines from the engine's meshes"`
+- [x] **Step 2: Run them.** Expected: FAIL, no module `outlines`.
+- [x] **Step 3: Implement.** `nzcvm.models.mesh.read_mesh_geometry`, pyproj to WGS84, shapely `simplify` with a tolerance that rises until the file fits, coordinates rounded to 5 decimals.
+- [x] **Step 4: Run them.** Expected: PASS.
+- [x] **Step 5: Commit** — `git commit -m "Draw the basins' outlines from the engine's meshes"`
 
 ---
 
@@ -342,9 +342,9 @@ Rules:
 - A run fails, with a reason in `failed`, if the engine's status is not 0, if the output is missing, if its grids differ from `expected.json`, or if its size is over twice the previewed bytes.
 - The zip holds the output, as a folder if it is one, and `nzcvm.toml`.
 
-- [ ] **Step 1: Change the stand-in engine of `test_runs.py`** to a command `nzcvm` that takes `generate CONFIG OUTPUT --n-threads N` and behaves as the test says. Keep every test whose behaviour still exists; delete the three for the old address and `test_missing_field_is_refused`; change `test_old_finished_runs_are_removed` to the default of 7,200 s.
+- [x] **Step 1: Change the stand-in engine of `test_runs.py`** to a command `nzcvm` that takes `generate CONFIG OUTPUT --n-threads N` and behaves as the test says. Keep every test whose behaviour still exists; delete the three for the old address and `test_missing_field_is_refused`; change `test_old_finished_runs_are_removed` to the default of 7,200 s.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 ```python
 def test_waiting_runs_start_in_the_order_of_their_arrival(runs): ...   # 1 place, 4 runs: started in order
@@ -363,10 +363,10 @@ def test_real_engine_delivers_each_kind_of_output(real_runs, body): ...   # stat
 
 `real_runs` uses the real `nzcvm` and the `data_root` fixture.
 
-- [ ] **Step 3: Run them.** `PYTEST tests/backend/test_runs.py -q`. Expected: the new tests FAIL.
-- [ ] **Step 4: Implement.**
-- [ ] **Step 5: Run the backend tests.** `PYTEST tests/backend -q -n 8`. Expected: PASS.
-- [ ] **Step 6: Commit** — `git commit -m "Run the nzcvm engine in the background, in order and within limits"`
+- [x] **Step 3: Run them.** `PYTEST tests/backend/test_runs.py -q`. Expected: the new tests FAIL.
+- [x] **Step 4: Implement.**
+- [x] **Step 5: Run the backend tests.** `PYTEST tests/backend -q -n 8`. Expected: PASS.
+- [x] **Step 6: Commit** — `git commit -m "Run the nzcvm engine in the background, in order and within limits"`
 
 ---
 
@@ -386,7 +386,7 @@ def test_real_engine_delivers_each_kind_of_output(real_runs, body): ...   # stat
   - `GET api/runs/<uuid>` and `GET api/runs/<uuid>/download`: as `run-nzcvm/<uuid>` answers now
   - `POST run-nzcvm`, `POST run-nzcvm/start` → 410 `{"error": "This page is out of date. Reload it."}`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_settings_give_start_values_limits_and_versions(client): ...
@@ -404,10 +404,10 @@ def test_outlines_are_served(client): ...
 def test_no_cors_header_is_sent(client): ...
 ```
 
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** `startup.sh` writes the outlines before gunicorn starts.
-- [ ] **Step 4: Run the backend tests.** Expected: PASS.
-- [ ] **Step 5: Commit** — `git commit -m "Serve settings, previews and runs, and retire the old addresses"`
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** `startup.sh` writes the outlines before gunicorn starts.
+- [x] **Step 4: Run the backend tests.** Expected: PASS.
+- [x] **Step 5: Commit** — `git commit -m "Serve settings, previews and runs, and retire the old addresses"`
 
 ---
 
@@ -426,9 +426,9 @@ def test_no_cors_header_is_sent(client): ...
   - The footprint is a Leaflet polygon with the class `model-footprint`.
   - `window.uploadedSites`: the uploaded sites as `[{longitude, latitude, site}]`, empty when there are none.
 
-- [ ] **Step 1: Make the stand-in site answer the new addresses**, with `settings` and `outlines` from fixed data and `preview` from a function that the test sets. It records every request body.
+- [x] **Step 1: Make the stand-in site answer the new addresses**, with `settings` and `outlines` from fixed data and `preview` from a function that the test sets. It records every request body.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 ```python
 def test_page_loads_without_script_errors(page): ...
@@ -459,10 +459,10 @@ def test_locations_can_be_uploaded(page): ...                    # kept
 
 Delete the tests about the version list, km/s, the extra depth level, the hour's estimate and the default grid.
 
-- [ ] **Step 3: Run them.** `PYTEST tests/page -q`. Expected: the new tests FAIL.
-- [ ] **Step 4: Implement.** The form's rows carry `data-purposes="general emod3d sw4"` and the page shows the rows of the chosen purpose. `utils.js` loses `calculateGridPoints` and `calculateApproxRunTime`. `apiClient.js` loses `getConfigurationDataForFile` and takes the config text from `window.lastPreview`. `geojsonHandler.js` loads `outlines` once and draws it while "Basins" is on. `locationUpload.js` keeps its parsing and exposes the uploaded sites as `window.uploadedSites` (`[{longitude, latitude, site}]`), naming unnamed sites `site_1`, `site_2`, and so on.
-- [ ] **Step 5: Run them.** Expected: PASS.
-- [ ] **Step 6: Commit** — `git commit -m "Build the form around the model's purpose"`
+- [x] **Step 3: Run them.** `PYTEST tests/page -q`. Expected: the new tests FAIL.
+- [x] **Step 4: Implement.** The form's rows carry `data-purposes="general emod3d sw4"` and the page shows the rows of the chosen purpose. `utils.js` loses `calculateGridPoints` and `calculateApproxRunTime`. `apiClient.js` loses `getConfigurationDataForFile` and takes the config text from `window.lastPreview`. `geojsonHandler.js` loads `outlines` once and draws it while "Basins" is on. `locationUpload.js` keeps its parsing and exposes the uploaded sites as `window.uploadedSites` (`[{longitude, latitude, site}]`), naming unnamed sites `site_1`, `site_2`, and so on.
+- [x] **Step 5: Run them.** Expected: PASS.
+- [x] **Step 6: Commit** — `git commit -m "Build the form around the model's purpose"`
 
 ---
 
@@ -474,9 +474,9 @@ Delete the tests about the version list, km/s, the extra depth level, the hour's
 **Interfaces:**
 - Consumes: `collectRequest()`, `window.lastPreview`; `POST api/runs`, `GET api/runs/<id>`, `GET api/runs/<id>/download`.
 
-- [ ] **Step 1: Point the stand-in site's run addresses** at `api/runs`, and let it answer 410 on `run-nzcvm/start`.
+- [x] **Step 1: Point the stand-in site's run addresses** at `api/runs`, and let it answer 410 on `run-nzcvm/start`.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 ```python
 def test_generate_sends_the_forms_request_to_runs(page, site): ...      # the body equals the last preview's request
@@ -489,10 +489,10 @@ def test_download_is_named_by_the_server(page, site): ...               # Conten
 
 Keep the nine tests about waiting, lost contact, sleep, hidden tabs, queues and dead runs, with the new addresses.
 
-- [ ] **Step 3: Run them.** Expected: the new tests FAIL.
-- [ ] **Step 4: Implement.**
-- [ ] **Step 5: Run the whole suite.** `PYTEST -q -n 8`. Expected: PASS.
-- [ ] **Step 6: Commit** — `git commit -m "Generate models from the new form"`
+- [x] **Step 3: Run them.** Expected: the new tests FAIL.
+- [x] **Step 4: Implement.**
+- [x] **Step 5: Run the whole suite.** `PYTEST -q -n 8`. Expected: PASS.
+- [x] **Step 6: Commit** — `git commit -m "Generate models from the new form"`
 
 ---
 
@@ -508,7 +508,7 @@ Keep the nine tests about waiting, lost contact, sleep, hidden tabs, queues and 
 - `fetch-data.sh TAG DEST`: downloads `models-TAG.zip`, `resources-TAG.zip` and their `.sha256` from `${NZCVM_RELEASES_URL:-https://github.com/ucgmsim/nzcvm/releases/download}/TAG/`, checks them, and unpacks them into `DEST/models` and `DEST/resources`.
 - The backend container gets the data at `/nzcvm`, read-only, and `NZCVM_DATA_TAG`.
 
-- [ ] **Step 1: Write the failing tests.** The fake server starts with release 20261219 live, its data folder `nzcvm_data-c547c43` with `nzcvm_registry.yaml`, and its site answering `model-versions/list`.
+- [x] **Step 1: Write the failing tests.** The fake server starts with release 20261219 live, its data folder `nzcvm_data-c547c43` with `nzcvm_registry.yaml`, and its site answering `model-versions/list`.
 
 ```python
 # test_container_service.py
@@ -531,11 +531,11 @@ def test_fetch_refuses_a_file_that_would_land_outside(tmp_path, releases_server)
 def test_release_20261220_names_one_engine_and_its_data(): ...        # DATA_NAME == "nzcvm-" + DATA_TAG; the lock has ENGINE_VERSION
 ```
 
-- [ ] **Step 2: Run them.** `uv run -q --no-project --with pytest --with pytest-xdist pytest tests/mantle -q -n 10`. Expected: the new tests FAIL.
-- [ ] **Step 3: Implement the scripts.** The health check in `compose.yml` asks `api/settings`. Nothing else in their logic changes.
-- [ ] **Step 3a: `nginx.conf`.** One location `/api/` with the settings that `/run-nzcvm` has now (no buffering, the long time limits), in place of `/geojson/` and `/model-versions/`. `/run-nzcvm` stays, so that the backend's 410 reaches an old page. Task 11 checks both through nginx.
-- [ ] **Step 4: Write the Dockerfile.** `FROM python:3.13-slim-bookworm@sha256:<the digest docker pull reports>`; the rest as now. `startup.sh`: `--workers 2 --threads 32 --timeout 120`, as now.
-- [ ] **Step 5: Build and check**
+- [x] **Step 2: Run them.** `uv run -q --no-project --with pytest --with pytest-xdist pytest tests/mantle -q -n 10`. Expected: the new tests FAIL.
+- [x] **Step 3: Implement the scripts.** The health check in `compose.yml` asks `api/settings`. Nothing else in their logic changes.
+- [x] **Step 3a: `nginx.conf`.** One location `/api/` with the settings that `/run-nzcvm` has now (no buffering, the long time limits), in place of `/geojson/` and `/model-versions/`. `/run-nzcvm` stays, so that the backend's 410 reaches an old page. Task 11 checks both through nginx.
+- [x] **Step 4: Write the Dockerfile.** `FROM python:3.13-slim-bookworm@sha256:<the digest docker pull reports>`; the rest as now. `startup.sh`: `--workers 2 --threads 32 --timeout 120`, as now.
+- [x] **Step 5: Build and check**
 
 ```bash
 docker build -t nzcvm-backend:dev -f nzcvm_webapp/nzcvm_webapp_backend/Dockerfile .
@@ -544,8 +544,8 @@ docker run --rm nzcvm-backend:dev sh -c 'nzcvm generate --help >/dev/null && tim
 
 Expected: a `timeout (GNU coreutils)` line and exit 0.
 
-- [ ] **Step 6: Run the script tests and `shellcheck`.** Expected: PASS, clean.
-- [ ] **Step 7: Commit** — `git commit -m "Release the nzcvm engine with its own data and check address"`
+- [x] **Step 6: Run the script tests and `shellcheck`.** Expected: PASS, clean.
+- [x] **Step 7: Commit** — `git commit -m "Release the nzcvm engine with its own data and check address"`
 
 ---
 
@@ -559,10 +559,10 @@ Expected: a `timeout (GNU coreutils)` line and exit 0.
 **Interfaces:**
 - `check_site.py model URL FOLDER [--purpose P] [--format F] [--extent KM] [--depth KM]` requests a model with the start values of the purpose, small unless told otherwise, and extracts it. `compare-models` compares the datasets of two outputs of the same kind.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_check_site.py` for the new request, for each purpose's extraction, and for a 410. Run them: FAIL. Implement. Run them: PASS.
-- [ ] **Step 2: Fetch the data.** `deploy/mantle/fetch-data.sh <tag> <scratchpad>/nzcvm-<tag>`, and write `data.sha256` from it as for release 2.
-- [ ] **Step 3: Build both images from a clean tree, and write their ids** into `deployment.env`.
-- [ ] **Step 4: Change `preview_release.sh`** to check, on the two containers with the real data:
+- [x] **Step 1: Write the failing tests** in `tests/test_check_site.py` for the new request, for each purpose's extraction, and for a 410. Run them: FAIL. Implement. Run them: PASS.
+- [x] **Step 2: Fetch the data.** `deploy/mantle/fetch-data.sh <tag> <scratchpad>/nzcvm-<tag>`, and write `data.sha256` from it as for release 2.
+- [x] **Step 3: Build both images from a clean tree, and write their ids** into `deployment.env`.
+- [x] **Step 4: Change `preview_release.sh`** to check, on the two containers with the real data:
   - `api/settings` reports the pinned engine and data;
   - every purpose and format generates through `check_site.py`, and each output opens;
   - the general model equals what `nzcvm generate` writes outside the image from the zip's `nzcvm.toml`;
@@ -572,10 +572,10 @@ Expected: a `timeout (GNU coreutils)` line and exit 0.
   - a killed engine leaves no process and a "failed" run;
   - `POST run-nzcvm/start` with release 2's body gets 410 with the sentence, and release 2's own page, from its image, shows it;
   - 200 previews at once are all answered within 30 s, while `api/settings` is answered within 2 s.
-- [ ] **Step 5: Run it.** Expected: `PASS`. Measure the engine's times for 2.6, 19 and 64 million points in the container, set the two constants of `seconds` from them times 1.5, and rebuild if they changed.
-- [ ] **Step 6: Change `rehearse_update.sh`** to start from a copy of release 20261219 as installed on Mantle (`rsync` from `mantle:/mnt/new_data/web_apps/nzcvm_webapp/releases/20261219/`), with release 2's images and data from the workstation, and to run: the update; the rollback to release 2, after which `model-versions/list` answers; the update again; a failing start, which must return to release 2 by itself.
-- [ ] **Step 7: Run it** with Compose v5 and with Compose 2.35.1. Expected: `PASS` twice.
-- [ ] **Step 8: Commit** — `git commit -m "Pin release 20261220 and preview it on real data"`
+- [x] **Step 5: Run it.** Expected: `PASS`. Measure the engine's times for 2.6, 19 and 64 million points in the container, set the two constants of `seconds` from them times 1.5, and rebuild if they changed.
+- [x] **Step 6: Change `rehearse_update.sh`** to start from a copy of release 20261219 as installed on Mantle (`rsync` from `mantle:/mnt/new_data/web_apps/nzcvm_webapp/releases/20261219/`), with release 2's images and data from the workstation, and to run: the update; the rollback to release 2, after which `model-versions/list` answers; the update again; a failing start, which must return to release 2 by itself.
+- [x] **Step 7: Run it** with Compose v5 and with Compose 2.35.1. Expected: `PASS` twice.
+- [x] **Step 8: Commit** — `git commit -m "Pin release 20261220 and preview it on real data"`
 
 ---
 
@@ -586,12 +586,12 @@ Expected: a `timeout (GNU coreutils)` line and exit 0.
 - Create: `.github/workflows/tests.yml`
 - Delete: `nzcvm_webapp.service` (top of the repo)
 
-- [ ] **Step 1: `readme.md`.** What the app does; the four purposes and their outputs; the output's layout, with a link to the engine's README; how to run a downloaded config; local development with `tests/synthetic_data.sh` and `docker compose up`; how to update the engine and the standard settings (`tools/compare_standard.py`). The old server instructions go.
-- [ ] **Step 2: `deploy/mantle/README.md`.** The data's new source and folder, the new keys of `deployment.env`, the way back to release 2, and that release 1 can no longer be returned to.
-- [ ] **Step 3: `docker-compose.yml`** mounts a data folder from `NZCVM_DATA_ROOT` and builds both images. Check: with the synthetic data, `docker compose up --build` serves a page that generates a model.
-- [ ] **Step 4: CI.** `tests.yml` runs, on pull requests, the backend, page and script tests with Python 3.13. The deptry workflow moves to Python 3.13.
-- [ ] **Step 5: Run everything.** `PYTEST -q -n 8`, `ruff check .`, `ruff format --check`, `shellcheck`, deptry. Expected: all clean.
-- [ ] **Step 6: Commit** — `git commit -m "Document release 3 and test pull requests"`
+- [x] **Step 1: `readme.md`.** What the app does; the four purposes and their outputs; the output's layout, with a link to the engine's README; how to run a downloaded config; local development with `tests/synthetic_data.sh` and `docker compose up`; how to update the engine and the standard settings (`tools/compare_standard.py`). The old server instructions go.
+- [x] **Step 2: `deploy/mantle/README.md`.** The data's new source and folder, the new keys of `deployment.env`, the way back to release 2, and that release 1 can no longer be returned to.
+- [x] **Step 3: `docker-compose.yml`** mounts a data folder from `NZCVM_DATA_ROOT` and builds both images. Check: with the synthetic data, `docker compose up --build` serves a page that generates a model.
+- [x] **Step 4: CI.** `tests.yml` runs, on pull requests, the backend, page and script tests with Python 3.13. The deptry workflow moves to Python 3.13.
+- [x] **Step 5: Run everything.** `PYTEST -q -n 8`, `ruff check .`, `ruff format --check`, `shellcheck`, deptry. Expected: all clean.
+- [x] **Step 6: Commit** — `git commit -m "Document release 3 and test pull requests"`
 
 Then one independent review of the whole branch, before Task 13.
 
@@ -601,7 +601,7 @@ Then one independent review of the whole branch, before Task 13.
 
 Stop at the first result that differs from what is expected.
 
-- [ ] **Step 1 (Andrew, Mantle): make room.** He sends the output of
+- [x] **Step 1 (Andrew, Mantle): make room.** He sends the output of
 
 ```bash
 sudo -u nzcvm_webapp docker --host unix:///run/user/1009/docker.sock ps --all
@@ -611,12 +611,12 @@ df -h /
 
 The implementer names the two `-pre-move` containers and the images of release 1 to remove, with the exact commands. The images of release 2 stay: they are the way back.
 
-- [ ] **Step 2 (implementer):** save the live site with `check_site.py save`; stage the bundle; fetch the data on Mantle with `fetch-data.sh`; verify both against their checksums.
-- [ ] **Step 3 (Andrew):** read the changed scripts, then `install-public.sh --check`. Expected: "Every check passed. Nothing was changed."
-- [ ] **Step 4 (Andrew):** at a quiet moment, `install-public.sh`. Expected: ends with "To return to release 20261219: ...".
-- [ ] **Step 5 (implementer):** through the public address: `api/settings` reports the pinned versions; one model of each purpose, the general one equal to the preview's; a model near 2 GB arrives; `check_page.py` passes. On Mantle: no mount of the old drive, data read-only on `tank`, the RAID's error count still 1023, free space on `/`. Compare the times with the page's estimates and report the difference; if an estimate is off by more than a third, propose new constants for the next release.
+- [x] **Step 2 (implementer):** save the live site with `check_site.py save`; stage the bundle; fetch the data on Mantle with `fetch-data.sh`; verify both against their checksums.
+- [x] **Step 3 (Andrew):** read the changed scripts, then `install-public.sh --check`. Expected: "Every check passed. Nothing was changed."
+- [x] **Step 4 (Andrew):** at a quiet moment, `install-public.sh`. Expected: ends with "To return to release 20261219: ...".
+- [x] **Step 5 (implementer):** through the public address: `api/settings` reports the pinned versions; one model of each purpose, the general one equal to the preview's; a model near 2 GB arrives; `check_page.py` passes. On Mantle: no mount of the old drive, data read-only on `tank`, the RAID's error count still 1023, free space on `/`. Compare the times with the page's estimates and report the difference; if an estimate is off by more than a third, propose new constants for the next release.
 - [ ] **Step 6 (Andrew, browser):** one model of each purpose with the page's own buttons.
-- [ ] **Step 7 (implementer):** update the design's status and the project notes; remove the staged copy; ask Andrew about pushing the branch and opening a pull request, about telling his group, and about passing the two questions for Jake on.
+- [x] **Step 7 (implementer):** update the design's status and the project notes; remove the staged copy; ask Andrew about pushing the branch and opening a pull request, about telling his group, and about passing the two questions for Jake on.
 
 If anything is wrong after step 4, Andrew runs:
 

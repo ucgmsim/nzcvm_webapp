@@ -1,7 +1,8 @@
 # NZCVM web app: Jake's `nzcvm` engine and a form built around it
 
-Design, 18 December 2026. Status: approved by Andrew on 18 December 2026. The
-plan is `docs/superpowers/plans/2026-12-18-release-3-nzcvm-engine.md`.
+Design, 18 December 2026. Status: approved by Andrew on 18 December 2026, and
+live as release 20261220 since 19 December 2026, 08:00 NZDT. The plan is
+`docs/superpowers/plans/2026-12-18-release-3-nzcvm-engine.md`.
 
 This is release 3 of the work that began with
 `2026-12-17-mantle-move-and-refresh-design.md`. It replaces the "Release 3:
