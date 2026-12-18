@@ -23,9 +23,6 @@ A release never changes once it is installed. Its images are named by ID and kep
 in its folder, its data is named by the engine's release, and nothing is
 downloaded when the service starts. To change anything, make a new release.
 
-`data/nzcvm_data-c547c43` belongs to release 20261219, which had the engine
-before this one. It stays for as long as that release may be returned to.
-
 ## Files in this folder
 
 | File | Purpose |
@@ -153,14 +150,15 @@ Release 20261221 is release 20261220 without the page's note about the change
 of engine. The two have the same backend image and the same data, so a page of
 either works with the other.
 
-Release 20261219 has the engine before this one, `velocity_modelling`, with its
-numbered model versions. A page of that release which is open when release
-20261220 takes over is told to reload, and one of release 20261220 which is open
-after a rollback to it gets no answer until it is reloaded.
+Release 20261219 had the engine before this one, `velocity_modelling`, with its
+numbered model versions. A page of that release which is still open somewhere is
+told to reload.
 
-Release 20261218 was the move to the new drive. It cannot be returned to: its
-images, and the containers from before the move, were removed to make room on
-the system disk before release 20261220 was installed.
+Releases 20261218, the move to the new drive, and 20261219 cannot be returned to
+with their scripts. Their images and their data folders `data/nzcvm_data-*`, and
+the containers from before the move, were removed from Mantle by 19 December
+2026. Their folders in `releases/` stay as a record, and
+`releases/20261219/images.tar.gz` still holds that release's images.
 
 ## Looking after it
 
