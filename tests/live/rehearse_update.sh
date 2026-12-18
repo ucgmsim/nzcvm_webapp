@@ -231,6 +231,8 @@ touch "$systemd/journal"
 
 step "Start the installed release, $previous_id"
 mkdir -p "$app/releases" "$app/data"
+# As that release's installer left it.
+install -d -m 700 "$app/scratch"
 cp -R -- "$previous" "$app/releases/$previous_id"
 cp -R --reflink=auto -- "$previous_data" "$app/data/$(setting "$previous" NZCVM_WEBAPP_DATA_NAME)"
 for part in backend frontend; do
@@ -258,7 +260,7 @@ done
 step "Check"
 output=$(on_mantle bash "$bundle/install-public.sh" --check)
 echo "$output"
-[[ "$output" == *"Nothing was changed"* && ! -e "$app/releases/$release_id" && ! -e "$app/scratch" ]] \
+[[ "$output" == *"Nothing was changed"* && ! -e "$app/releases/$release_id" && ! -e "$app/data/$(setting "$bundle" NZCVM_WEBAPP_DATA_NAME)" ]] \
     || fail "--check changed something"
 
 step "Install while the old release generates a model"
