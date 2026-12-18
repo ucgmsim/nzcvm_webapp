@@ -9,7 +9,7 @@ authors = [
 ]
 description = "A web app interface for the NZCVM"
 readme = "readme.md"
-requires-python = ">=3.10"
+requires-python = ">=3.13"
 dynamic = ["version", "dependencies"]
 
 [tool.setuptools.package-dir]
@@ -48,7 +48,7 @@ convention = "numpy"
 
 [tool.ruff.lint.isort]
 known-first-party = [
-    "velocity_modelling"
+    "nzcvm_webapp"
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -58,7 +58,7 @@ known-first-party = [
 "tests/**.py" = ["D"]
 
 [tool.deptry]
-known_first_party = ["velocity_modelling"]
+known_first_party = ["nzcvm_webapp"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

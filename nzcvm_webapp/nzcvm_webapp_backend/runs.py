@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from nzcvm_webapp.nzcvm_webapp_backend import helpers
@@ -136,7 +136,7 @@ def download_name(run_id: str) -> str:
         A name with the time of the request, in UTC.
     """
     requested = (scratch_dir() / run_id / "nzcvm.cfg").stat().st_mtime
-    time_text = datetime.fromtimestamp(requested, timezone.utc)
+    time_text = datetime.fromtimestamp(requested, UTC)
     return f"nzcvm_output_{time_text:%Y-%m-%dT%H-%M-%SZ}.zip"
 
 
