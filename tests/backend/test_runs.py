@@ -12,6 +12,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import time
 import uuid
 import zipfile
@@ -248,6 +249,46 @@ def test_eleventh_waiting_run_is_refused(runs: Runs, monkeypatch: pytest.MonkeyP
         runs.wait_for(run_id, "done", timeout=60)
     # With nothing waiting, there is room again.
     runs.wait_for(runs.start(), "done")
+
+
+def test_burst_fills_both_places_and_all_ten_waiting_ones(runs: Runs):
+    """None of them has started when the last one arrives."""
+    runs.engine_does("hold")
+    with ThreadPoolExecutor(13) as pool:
+        answers = list(
+            pool.map(
+                lambda _: backend.app.test_client().post("/api/runs", json=REQUEST),
+                range(13),
+            )
+        )
+    assert sorted(answer.status_code for answer in answers) == [202] * 12 + [503]
+    accepted = [a.get_json()["id"] for a in answers if a.status_code == 202]
+    deadline = time.monotonic() + 30
+    while (states := [runs.state(run_id) for run_id in accepted]).count("running") < 2:
+        assert time.monotonic() < deadline, states
+        time.sleep(0.1)
+    time.sleep(1.5)
+    states = [runs.state(run_id) for run_id in accepted]
+    assert (states.count("running"), states.count("queued")) == (2, 10)
+
+
+def test_run_process_does_not_load_the_engines_library():
+    """Ten of them may wait at once, and each would take a second and much memory."""
+    names = "('nzcvm', 'xarray', 'dask', 'zarr', 'pandas', 'scipy')"
+    loaded = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; import nzcvm_webapp.nzcvm_webapp_backend.run_model;"
+                f"print(*(name for name in {names} if name in sys.modules))"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert loaded.stdout.strip() == ""
 
 
 def reserved_bytes(runs: Runs) -> int:

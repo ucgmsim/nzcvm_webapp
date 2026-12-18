@@ -43,9 +43,13 @@ BYTES_BESIDES = {
     "csv": 200,
 }
 
-# The engine loads its models before it generates anything.
-START_UP_SECONDS = 10
-SECONDS_PER_POINT = 2e-7
+# How long a run takes, from the request until its zip is ready. The engine
+# loads its models before it generates anything, and most of a large run is the
+# zipping. Measured in the backend's container on a workstation, with 8 threads:
+# 13 s for 2.6 million points, 35 s for 19 million, 71 s for 46 million, which
+# is 9.8 s and 1.35e-6 s a point. Mantle is about half as fast again.
+START_UP_SECONDS = 15
+SECONDS_PER_POINT = 2e-6
 
 # A straight side in the grid's projection is a curve on a map. The footprint
 # has this many points along each side.
@@ -124,10 +128,15 @@ def preview(request: ModelRequest) -> Preview:
         grids=grids,
         points=points,
         bytes=_check_size(request, points, settings.MAX_MODEL_BYTES),
-        seconds=math.ceil(START_UP_SECONDS + SECONDS_PER_POINT * points),
+        seconds=run_seconds(points),
         footprint=None if footprint is None else _ring(footprint),
         config=download_config(config, root, request.format),
     )
+
+
+def run_seconds(points: int) -> int:
+    """Return about how long a run of so many points takes, on Mantle."""
+    return math.ceil(START_UP_SECONDS + SECONDS_PER_POINT * points)
 
 
 def as_json(seen: Preview) -> dict[str, Any]:

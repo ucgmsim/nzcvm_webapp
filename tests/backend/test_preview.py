@@ -279,6 +279,15 @@ def test_preview_takes_under_two_seconds():
     assert time.monotonic() - started < 2
 
 
+@pytest.mark.parametrize(
+    "points, measured",
+    [(2_604_876, 13.3), (19_076_076, 34.7), (45_684_081, 71.5)],
+)
+def test_time_estimate_covers_what_was_measured(points: int, measured: float):
+    """Measured on a workstation, which is faster than Mantle."""
+    assert 1.2 * measured <= preview.run_seconds(points) <= 2.5 * measured
+
+
 def test_preview_as_json_has_what_the_page_needs():
     answer = preview.as_json(preview.preview(parse(small_general())))
     assert set(answer) == {"grids", "points", "bytes", "seconds", "footprint", "config"}

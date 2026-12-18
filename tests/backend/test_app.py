@@ -128,6 +128,8 @@ def test_run_follows_a_request(client: FlaskClient):
 
 
 def test_busy_site_says_so(client: FlaskClient, monkeypatch: pytest.MonkeyPatch):
+    # No place to work in and none to wait in.
+    monkeypatch.setenv("NZCVM_MAX_RUNS", "0")
     monkeypatch.setattr(settings, "MAX_WAITING", 0)
     response = client.post("/api/runs", json=small_general())
     assert response.status_code == 503

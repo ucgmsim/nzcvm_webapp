@@ -29,15 +29,14 @@ import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import tomli_w
 
-from nzcvm_webapp.nzcvm_webapp_backend import preview, settings
-from nzcvm_webapp.nzcvm_webapp_backend.model_request import (
-    OUTPUT_NAMES,
-    ModelRequest,
-    build_config,
-)
+from nzcvm_webapp.nzcvm_webapp_backend import settings
+
+if TYPE_CHECKING:
+    from nzcvm_webapp.nzcvm_webapp_backend.model_request import ModelRequest
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +54,7 @@ def scratch_dir() -> Path:
     return Path(os.environ.get("NZCVM_SCRATCH_DIR", "/tmp/nzcvm_runs"))
 
 
-def start(request: ModelRequest) -> str:
+def start(request: "ModelRequest") -> str:
     """Start a run in a process of its own.
 
     Parameters
@@ -75,6 +74,16 @@ def start(request: ModelRequest) -> str:
     Busy
         If too many runs wait, or the scratch folder has no room for the model.
     """
+    # Here, and not at the top: the process behind a run imports this module
+    # too, and must not load the engine's library, which takes a second and
+    # much memory, only to wait for its place.
+    from nzcvm_webapp.nzcvm_webapp_backend import preview
+    from nzcvm_webapp.nzcvm_webapp_backend.model_request import (
+        ENGINE_FORMATS,
+        OUTPUT_NAMES,
+        build_config,
+    )
+
     seen = preview.preview(request)
     config = build_config(request, settings.data_root())
     # The output and its zip are both there for a moment.
@@ -82,7 +91,9 @@ def start(request: ModelRequest) -> str:
     scratch_dir().mkdir(parents=True, exist_ok=True)
     with _admission():
         remove_old()
-        if len(waiting()) >= settings.MAX_WAITING:
+        # Not the runs that wait at this moment: in a burst of requests, none
+        # has taken its place yet when the last one arrives.
+        if len(unfinished()) >= max_runs() + settings.MAX_WAITING:
             raise Busy("Too many runs are waiting.")
         _make_room(reserved)
         run_id = str(uuid.uuid4())
@@ -93,6 +104,7 @@ def start(request: ModelRequest) -> str:
         expected = {
             "purpose": request.purpose,
             "format": request.format,
+            "engine_format": ENGINE_FORMATS[request.format],
             "output": OUTPUT_NAMES[request.format],
             "grids": [[grid["nx"], grid["ny"], grid["nz"]] for grid in seen.grids],
             "points": seen.points,
@@ -183,6 +195,22 @@ def download_name(run_id: str) -> str:
     purpose = json.loads(expected.read_text())["purpose"]
     requested = datetime.fromtimestamp(expected.stat().st_mtime, UTC)
     return f"nzcvm_{purpose}_{requested:%Y-%m-%dT%H-%M-%SZ}.zip"
+
+
+def max_runs() -> int:
+    """Return how many runs may work at once."""
+    return int(os.environ.get("NZCVM_MAX_RUNS", "2"))
+
+
+def unfinished() -> list[Path]:
+    """List the runs whose process is alive, working or waiting."""
+    folders = []
+    for lock in scratch_dir().glob("*/lock"):
+        # A run may end, and be removed, while this looks at it.
+        with contextlib.suppress(FileNotFoundError):
+            if not has_ended(lock.parent):
+                folders.append(lock.parent)
+    return folders
 
 
 def waiting(before: int | None = None) -> list[Path]:

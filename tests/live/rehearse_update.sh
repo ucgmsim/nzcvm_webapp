@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Rehearse an update on the workstation: the real release scripts, images and
 # data on real Docker, starting from the release that is installed on Mantle.
-# Only what needs Mantle or root is stood in for. It takes about six minutes.
+# Only what needs Mantle or root is stood in for. It takes about eight minutes.
+#
+# The release that is installed there, 20261219, has the engine before this one.
+# Its models are asked for in its own way, and the new release's in theirs.
 #
 # Do not change this file while it runs: bash reads it as it goes.
 set -euo pipefail
@@ -9,7 +12,7 @@ set -euo pipefail
 if (( $# != 4 )); then
     echo "Usage: $0 PREVIOUS_RELEASE PREVIOUS_DATA RELEASE_ID DATA_DIR" >&2
     echo "PREVIOUS_RELEASE is a copy of the folder installed on Mantle, such as" >&2
-    echo "/mnt/new_data/web_apps/nzcvm_webapp/releases/20261218. The two data" >&2
+    echo "/mnt/new_data/web_apps/nzcvm_webapp/releases/20261219. The two data" >&2
     echo "folders are copies made by fetch-data.sh." >&2
     exit 2
 fi
@@ -72,13 +75,37 @@ fail() { echo "FAILED: $1" >&2; exit 1; }
 check_site() {
     uv run --quiet --no-project --with h5py --with numpy python "$repo/tests/live/check_site.py" "$@"
 }
+# What the page of release 20261219 sends for a small model: WIDTH_KM
+old_request() {
+    cat <<JSON
+{"CALL_TYPE": "GENERATE_VELOCITY_MOD", "MODEL_VERSION": "2.09", "ORIGIN_LAT": -43.4776,
+ "ORIGIN_LON": 172.687, "ORIGIN_ROT": 23.0, "EXTENT_X": $1, "EXTENT_Y": 20, "EXTENT_ZMAX": 10.0,
+ "EXTENT_ZMIN": 0.0, "EXTENT_Z_SPACING": 0.4, "EXTENT_LATLON_SPACING": 0.4, "MIN_VS": 0.5,
+ "TOPO_TYPE": "SQUASHED_TAPERED"}
+JSON
+}
+# Generate a model with the previous release, and unpack it: FOLDER [WIDTH_KM]
+old_model() {
+    local run
+    run=$(curl --fail --silent --json "$(old_request "${2:-20}")" "${site}run-nzcvm/start" | grep -oE '[0-9a-f-]{36}')
+    until [[ $(curl --fail --silent "${site}run-nzcvm/$run") == *'"done"'* ]]; do
+        [[ $(curl --silent "${site}run-nzcvm/$run") != *failed* ]] || fail "the previous release's run failed"
+        sleep 1
+    done
+    mkdir -- "$1"
+    curl --fail --silent --output "$1/model.zip" "${site}run-nzcvm/$run/download"
+    unzip -q "$1/model.zip" -d "$1"
+    rm -- "$1/model.zip"
+}
 on_mantle() {
     PATH="$work/bin:$PATH" NZCVM_WEBAPP_TEST_ROOT="$root" REHEARSAL="$work" "$@"
 }
 wait_for_site() {
     local attempt
     for (( attempt = 0; attempt < 60; attempt++ )); do
-        if curl --fail --silent --output /dev/null "${site}model-versions/list"; then return; fi
+        # The new release answers at the first address, the previous one at the second.
+        if curl --fail --silent --output /dev/null "${site}api/settings" \
+            || curl --fail --silent --output /dev/null "${site}model-versions/list"; then return; fi
         sleep 1
     done
     fail "the site does not answer"
@@ -100,11 +127,13 @@ check_kept_containers() {
     [[ $("${docker[@]}" ps --all --filter name=pre-move --format '{{.ID}} {{.State}}' | sort) == "$kept" ]] \
         || fail "the containers from before the move were touched"
 }
-start_run() {  # WIDTH_KM
-    sed "s/\"EXTENT_X\": 20/\"EXTENT_X\": $1/" "$repo/tests/live/small_model.json" \
-        | curl --fail --silent --json @- "${site}run-nzcvm/start" | grep -oE '[0-9a-f-]{36}'
+start_run() {  # WIDTH_KM: a general grid with the new release, 30 km deep
+    curl --fail --silent "${site}api/runs" --json "{\"purpose\": \"general\", \"origin_lat\": -43.53,
+        \"origin_lon\": 172.63, \"rotation\": 0, \"extent_x_km\": $1, \"extent_y_km\": $1, \"depth_km\": 30,
+        \"spacing_xy_m\": 400, \"spacing_z_m\": 400, \"basins\": true, \"min_vs\": 500, \"taper\": true,
+        \"offshore\": true, \"averaging\": true, \"format\": \"hdf5\"}" | grep -oE '[0-9a-f-]{36}'
 }
-run_state() { curl --silent --output /dev/null --write-out '%{http_code}' "${site}run-nzcvm/$1"; }
+run_state() { curl --silent --output /dev/null --write-out '%{http_code}' "${site}api/runs/$1"; }
 
 step "Make the stand-ins"
 mkdir -p "$work/bin" "$systemd" "$(dirname -- "$unit")" "$(dirname -- "$bundle")"
@@ -214,7 +243,7 @@ on_mantle systemctl daemon-reload
 on_mantle systemctl start nzcvm_webapp.service
 wait_for_site
 check_site save "$site" "$work/before"
-check_site model "$site" "$work/previous-model"
+old_model "$work/previous-model"
 
 step "Make the bundle, and forget its images"
 "$repo/deploy/mantle/make-bundle.sh" "$release_id" "$bundle"
@@ -233,10 +262,10 @@ echo "$output"
     || fail "--check changed something"
 
 step "Install while the old release generates a model"
-check_site model "$site" "$work/during" &
+old_model "$work/during" &
 request=$!
 for (( second = 0; second < 20; second++ )); do
-    [[ -z $("${docker[@]}" exec nzcvm_webapp_backend find /tmp -name nzcvm_output) ]] || break
+    [[ -z $(find "$app/scratch" -name nzcvm_output) ]] || break
     sleep 1
 done
 if output=$(on_mantle bash "$bundle/install-public.sh" 2>&1); then fail "it did not refuse"; fi
@@ -280,10 +309,11 @@ step "Install"
 on_mantle bash "$bundle/install-public.sh"
 check_site save "$site" "$work/new-site"
 check_site model "$site" "$work/new-model"
-curl --fail --silent --json @"$repo/tests/live/small_model.json" --output "$work/old-page.zip" "${site}run-nzcvm"
-unzip -tqq "$work/old-page.zip" && echo "A page from before the update still gets its model."
+answer=$(curl --silent --write-out '%{http_code}' --json "$(old_request 20)" "${site}run-nzcvm/start")
+[[ "$answer" == *"This page is out of date. Reload it."*410 ]] || fail "a page from before the update gets: $answer"
+echo "A page from before the update is told to reload."
 mounts=$("${docker[@]}" inspect --format '{{range .Mounts}}{{println .Source .Destination .RW}}{{end}}' nzcvm_webapp_backend | sort | grep .)
-expected=$(printf '%s\n' "$app/data/$(setting "$bundle" NZCVM_WEBAPP_DATA_NAME) /app/nzcvm_data false" "$app/scratch /scratch true" | sort)
+expected=$(printf '%s\n' "$app/data/$(setting "$bundle" NZCVM_WEBAPP_DATA_NAME) /nzcvm false" "$app/scratch /scratch true" | sort)
 [[ "$mounts" == "$expected" ]] || fail "unexpected mounts: $mounts"
 [[ $(stat -c %a "$app/scratch") == 700 ]] || fail "others can read scratch"
 check_kept_containers
@@ -301,15 +331,16 @@ sed -i "s/^NZCVM_WEBAPP_RELEASE_ID=.*/NZCVM_WEBAPP_RELEASE_ID=20990101/; s/^NZCV
 (cd -- "$next" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\0' | sort -z | xargs -0 sha256sum > "$work/sums" && mv "$work/sums" SHA256SUMS)
 output=$(on_mantle bash "$next/install-public.sh" --check 2>&1)
 [[ "$output" == *"Every check passed"* && "$output" != *"being generated"* ]] || fail "the next release said: $output"
-run=$(start_run 20)
+# Large enough to be under way while the installer checks the data.
+run=$(start_run 300)
 if output=$(on_mantle bash "$next/install-public.sh" 2>&1); then fail "it did not refuse"; fi
 [[ "$output" == *"A model is being generated"* ]] || fail "it refused for another reason: $output"
-until [[ $(curl --silent "${site}run-nzcvm/$run") == *done* ]]; do sleep 1; done
+until [[ $(curl --silent "${site}api/runs/$run") == *'"done"'* ]]; do sleep 1; done
 echo "It refused, and the model was finished."
 rm -rf -- "$next"
 
 step "Kill the backend during a run; the service must notice, and recover when restarted"
-run=$(start_run 60)
+run=$(start_run 300)
 sleep 3
 "${docker[@]}" kill nzcvm_webapp_backend
 for (( second = 0; second < 15; second++ )); do [[ -e "$systemd/status" ]] && break; sleep 1; done
@@ -323,5 +354,14 @@ step "Roll back, from a folder that the service's account cannot enter"
 mkdir "$work/closed"
 (cd "$work/closed" && chmod 000 . && on_mantle bash "$app/releases/$release_id/rollback-public.sh")
 check_previous_release_is_back
-check_site model "$site" "$work/after-rollback"
+curl --fail --silent --output /dev/null "${site}model-versions/list" || fail "the previous release does not list its models"
+old_model "$work/after-rollback"
 check_site compare-models "$work/previous-model" "$work/after-rollback"
+
+step "Install again after the rollback"
+output=$(on_mantle bash "$app/releases/$release_id/install-public.sh")
+echo "$output" | tail -n 3
+[[ "$output" == *"To return to release $previous_id"* ]] || fail "the second update said: $output"
+check_site compare "$site" "$work/new-site"
+check_site model "$site" "$work/new-model-again"
+check_site compare-models "$work/new-model" "$work/new-model-again"

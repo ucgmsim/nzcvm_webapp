@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from nzcvm_webapp.nzcvm_webapp_backend import helpers, model_output, runs
-from nzcvm_webapp.nzcvm_webapp_backend.model_request import ENGINE_FORMATS
 
 logger = logging.getLogger("nzcvm_run")
 
@@ -42,7 +41,7 @@ def take_place(folder: Path) -> TextIO:
         A locked file. Closing it gives the place to another run, and so does
         the end of this process, however it ends.
     """
-    number = int(os.environ.get("NZCVM_MAX_RUNS", "2"))
+    number = runs.max_runs()
     arrived = int((folder / "number").read_text())
     while True:
         if not runs.waiting(before=arrived):
@@ -77,7 +76,7 @@ def generate(folder: Path, expected: dict[str, Any]) -> None:
     limit = os.environ.get("NZCVM_RUN_LIMIT_SECONDS", "1800")
     output = folder / runs.OUTPUT / expected["output"]
     command = ["nzcvm", "generate", str(folder / "engine.toml"), str(output)]
-    command += ["--format", ENGINE_FORMATS[expected["format"]]]
+    command += ["--format", expected["engine_format"]]
     command += ["--n-threads", os.environ.get("NZCVM_THREADS", "8")]
     engine = subprocess.Popen(
         ["timeout", "--kill-after=10", limit, *command], process_group=0

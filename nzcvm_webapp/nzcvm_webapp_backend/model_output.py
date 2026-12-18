@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import h5py
-import zarr
 
 
 @dataclass(frozen=True)
@@ -67,6 +66,9 @@ def _hdf5(output: Path) -> tuple[list[list[int]], int]:
 
 
 def _zarr(output: Path) -> tuple[list[list[int]], int]:
+    # Only here: the process behind a run loads this module while it waits.
+    import zarr
+
     qualities = zarr.open_group(output, mode="r")["qualities"]
     grids = [list(group["vs"].shape) for _, group in sorted(qualities.groups())]
     return grids, _points(grids)
