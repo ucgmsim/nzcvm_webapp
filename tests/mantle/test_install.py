@@ -10,6 +10,7 @@ import pytest
 from conftest import (
     BACKEND_ID,
     FRONTEND_ID,
+    NEW,
     NEW_UNIT,
     PREVIOUS,
     PREVIOUS_ID,
@@ -19,7 +20,9 @@ from conftest import (
     Mantle,
 )
 
-DATA = "nzcvm_data-c547c43"
+DATA = NEW["NZCVM_WEBAPP_DATA_NAME"]
+MARKER = NEW["NZCVM_WEBAPP_DATA_MARKER"]
+SECOND_FILE = "models/ep2020.zarr/zarr.json"
 
 
 def install(mantle: Mantle, *args: str) -> subprocess.CompletedProcess:
@@ -130,7 +133,7 @@ def unlisted(mantle: Mantle) -> None:
 
 
 def data_missing(mantle: Mantle) -> None:
-    (mantle.bundle / DATA / "nzcvm_registry.yaml").unlink()
+    (mantle.bundle / DATA / MARKER).unlink()
 
 
 def data_extra(mantle: Mantle) -> None:
@@ -142,8 +145,8 @@ def data_folder_missing(mantle: Mantle) -> None:
 
 
 def installed_data_altered(mantle: Mantle) -> None:
-    mantle.data.mkdir(parents=True)
-    (mantle.data / "nzcvm_registry.yaml").write_text("tomography: []\n")
+    (mantle.data / MARKER).parent.mkdir(parents=True)
+    (mantle.data / MARKER).write_text("{}\n")
 
 
 def another_unit(mantle: Mantle) -> None:
@@ -186,13 +189,15 @@ def fault(name: str) -> Callable[[Mantle], None]:
         pytest.param(alter("compose.yml"), "compose.yml", id="bundle_file_altered"),
         pytest.param(alter("images.tar.gz"), "images.tar.gz", id="images_altered"),
         pytest.param(unlisted, "images.tar.gz", id="bundle_file_not_listed"),
-        pytest.param(data_missing, "nzcvm_registry.yaml", id="data_file_missing"),
+        pytest.param(data_missing, "dem.zarr", id="data_file_missing"),
         pytest.param(
-            alter(f"{DATA}/tomography/ep2020.h5"), "ep2020.h5", id="data_file_altered"
+            alter(f"{DATA}/{SECOND_FILE}"), "ep2020.zarr", id="data_file_altered"
         ),
         pytest.param(data_extra, "extra.txt", id="data_has_an_extra_file"),
         pytest.param(data_folder_missing, DATA, id="data_folder_missing"),
-        pytest.param(installed_data_altered, "ep2020.h5", id="installed_data_altered"),
+        pytest.param(
+            installed_data_altered, "ep2020.zarr", id="installed_data_altered"
+        ),
         pytest.param(state(mounted=False), "/mnt/new_data", id="drive_not_mounted"),
         pytest.param(state(host="quakecoregate"), "sudo on Mantle", id="another_host"),
         pytest.param(state(uid=1000), "sudo on Mantle", id="not_root"),
@@ -205,9 +210,10 @@ def fault(name: str) -> Callable[[Mantle], None]:
         pytest.param(
             fault("another_image_is_loaded"), BACKEND_ID, id="another_image_is_loaded"
         ),
-        pytest.param(fault("copy_is_damaged"), "ep2020.h5", id="copy_is_damaged"),
+        pytest.param(fault("copy_is_damaged"), "ep2020.zarr", id="copy_is_damaged"),
         pytest.param(fault("trial_unhealthy"), "trial", id="trial_unhealthy"),
-        pytest.param(fault("wrong_model_list"), "trial", id="trial_lists_too_few"),
+        pytest.param(fault("wrong_engine"), "trial", id="trial_has_another_engine"),
+        pytest.param(fault("wrong_data_tag"), "trial", id="trial_has_other_data"),
         pytest.param(unfinished_run, "A model is being generated", id="run"),
         pytest.param(
             unfinished_run_of_two_hours, "A model is being generated", id="long_run"
@@ -408,7 +414,7 @@ def test_installed_files_have_the_right_owners_and_modes(mantle: Mantle):
             owner = "nzcvm_webapp" if call[-1].endswith("/scratch") else "root"
             assert call[call.index("-o") + 1] == call[call.index("-g") + 1] == owner
     assert mantle.scratch.stat().st_mode & 0o777 == 0o700
-    assert (mantle.data / "tomography/ep2020.h5").read_text() == "velocities\n"
+    assert (mantle.data / SECOND_FILE).read_text() == "{}\n"
     for path in (*mantle.release.rglob("*"), mantle.data, *mantle.data.rglob("*")):
         mode = path.stat().st_mode & 0o777
         if path.is_dir() or path.suffix == ".sh":
@@ -430,3 +436,40 @@ def test_previous_images_are_read_from_the_previous_release():
     """The stand-ins would hide it if both releases had the same images."""
     assert PREVIOUS["NZCVM_WEBAPP_BACKEND_IMAGE_ID"] != BACKEND_ID
     assert PREVIOUS["NZCVM_WEBAPP_FRONTEND_IMAGE_ID"] != FRONTEND_ID
+
+
+def curl_calls(mantle: Mantle) -> list[str]:
+    return [call[-1] for call in mantle.calls if call[0] == "curl"]
+
+
+def test_last_check_asks_the_new_releases_address(mantle: Mantle):
+    mantle.stage_bundle()
+    result = install(mantle)
+    assert result.returncode == 0, result.stderr
+    assert curl_calls(mantle) == [
+        "http://127.0.0.1:18888/api/settings",
+        "http://127.0.0.1:8888/api/settings",
+    ]
+
+
+def test_update_from_release_2_ends_with_the_way_back(mantle: Mantle):
+    assert (PREVIOUS_ID, RELEASE_ID) == ("20261219", "20261220")
+    mantle.stage_bundle()
+    result = install(mantle)
+    assert result.returncode == 0, result.stderr
+    last = result.stdout.splitlines()[-1]
+    assert last.startswith("To return to release 20261219: sudo bash ")
+    assert last.endswith("/releases/20261220/rollback-public.sh")
+
+
+def test_failed_switch_returns_to_release_2_and_checks_its_address(mantle: Mantle):
+    mantle.stage_bundle()
+    mantle.update(faults=["port_does_not_answer"])
+    result = install(mantle)
+    assert result.returncode != 0
+    check_previous_release_is_live(mantle)
+    # The new site was asked in its way, and then release 2's in its own.
+    assert curl_calls(mantle)[-2:] == [
+        "http://127.0.0.1:8888/api/settings",
+        "http://127.0.0.1:8888/model-versions/list",
+    ]

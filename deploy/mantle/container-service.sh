@@ -72,8 +72,8 @@ case "$1" in
     prepare)
         # First, so that a start before the drive is there leaves no trace.
         mountpoint -q "$service_drive" || { echo "$service_drive is not mounted." >&2; exit 1; }
-        [[ -r "$NZCVM_WEBAPP_DATA_DIR/nzcvm_registry.yaml" ]] || {
-            echo "Cannot read $NZCVM_WEBAPP_DATA_DIR/nzcvm_registry.yaml." >&2
+        [[ -r "$NZCVM_WEBAPP_DATA_DIR/$NZCVM_WEBAPP_DATA_MARKER" ]] || {
+            echo "Cannot read $NZCVM_WEBAPP_DATA_DIR/$NZCVM_WEBAPP_DATA_MARKER." >&2
             exit 1
         }
         [[ -w "$NZCVM_WEBAPP_SCRATCH_DIR" ]] || {
@@ -117,18 +117,20 @@ case "$1" in
         "${service_compose[@]}" down
         "${service_compose[@]}" up --no-build -d
         wait_until_healthy trial-nzcvm_webapp_frontend
-        model_list=$(curl --fail --silent --show-error --max-time 20 "http://$service_trial_address/model-versions/list")
-        model_versions=$(python3 -c '
+        # The site must run the engine and the data that this release pins.
+        trial_answer=$(curl --fail --silent --show-error --max-time 20 "http://$service_trial_address/$NZCVM_WEBAPP_CHECK_PATH")
+        trial_runs=$(python3 -c '
 import json
 import sys
 
-print(*(model["version"] for model in json.load(sys.stdin)["model_versions"]))
-' <<< "$model_list")
-        [[ "$model_versions" == "$NZCVM_WEBAPP_MODEL_VERSIONS" ]] || {
-            echo "The trial lists models '$model_versions', not '$NZCVM_WEBAPP_MODEL_VERSIONS'." >&2
+answer = json.load(sys.stdin)
+print(answer["engine"], answer["data"])
+' <<< "$trial_answer")
+        [[ "$trial_runs" == "$NZCVM_WEBAPP_ENGINE_VERSION $NZCVM_WEBAPP_DATA_TAG" ]] || {
+            echo "The trial runs engine and data '$trial_runs', not '$NZCVM_WEBAPP_ENGINE_VERSION $NZCVM_WEBAPP_DATA_TAG'." >&2
             exit 1
         }
-        echo "The trial is healthy and lists models $model_versions."
+        echo "The trial is healthy and runs engine $NZCVM_WEBAPP_ENGINE_VERSION with the data of $NZCVM_WEBAPP_DATA_TAG."
         ;;
     *) usage ;;
 esac

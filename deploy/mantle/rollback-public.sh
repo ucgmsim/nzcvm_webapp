@@ -13,8 +13,8 @@ refuse() {
     exit 1
 }
 
-rollback_setting() {  # RELEASE_FOLDER NAME
-    (source "$1/deployment.env" && echo "${!2}")
+rollback_setting() {  # RELEASE_FOLDER NAME [VALUE_IF_THE_FOLDER_DOES_NOT_SAY]
+    (source "$1/deployment.env" && echo "${!2:-${3:-}}")
 }
 
 rollback_id=$(rollback_setting "$rollback_release" NZCVM_WEBAPP_PREVIOUS_RELEASE_ID)
@@ -34,7 +34,10 @@ else
     refuse "The installed nzcvm_webapp.service belongs to neither this release nor release $rollback_id."
 fi
 rollback_data="$rollback_app/data/$(rollback_setting "$rollback_previous" NZCVM_WEBAPP_DATA_NAME)"
-[[ -r "$rollback_data/nzcvm_registry.yaml" ]] || refuse "The data of release $rollback_id is not in $rollback_data."
+# Release 20261219 names neither its data's marker file nor its check address.
+rollback_marker=$(rollback_setting "$rollback_previous" NZCVM_WEBAPP_DATA_MARKER nzcvm_registry.yaml)
+rollback_check=$(rollback_setting "$rollback_previous" NZCVM_WEBAPP_CHECK_PATH model-versions/list)
+[[ -r "$rollback_data/$rollback_marker" ]] || refuse "The data of release $rollback_id is not in $rollback_data: there is no $rollback_marker."
 rollback_backend=$(rollback_setting "$rollback_previous" NZCVM_WEBAPP_BACKEND_IMAGE_ID)
 rollback_frontend=$(rollback_setting "$rollback_previous" NZCVM_WEBAPP_FRONTEND_IMAGE_ID)
 for image in "$rollback_backend" "$rollback_frontend"; do
@@ -66,7 +69,7 @@ if ! previous_runs 2>/dev/null; then
 fi
 
 for (( attempt = 1; ; attempt++ )); do
-    if curl --fail --silent --output /dev/null --max-time 10 http://127.0.0.1:8888/model-versions/list; then
+    if curl --fail --silent --output /dev/null --max-time 10 "http://127.0.0.1:8888/$rollback_check"; then
         break
     fi
     (( attempt < 60 )) || refuse "Release $rollback_id was started, but the site does not answer."

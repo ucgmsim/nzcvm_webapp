@@ -1,0 +1,49 @@
+name: nzcvm_webapp_release
+services:
+  nzcvm_webapp_backend:
+    image: ${NZCVM_WEBAPP_BACKEND_IMAGE_ID:?}
+    pull_policy: never
+    container_name: ${NZCVM_WEBAPP_NAME_PREFIX:-}nzcvm_webapp_backend
+    restart: "no"
+    labels:
+      org.quakecore.nzcvm-webapp.service: nzcvm_webapp.service
+    environment:
+      NZCVM_SCRATCH_DIR: /scratch
+    volumes:
+      - type: bind
+        source: ${NZCVM_WEBAPP_DATA_DIR:?}
+        target: /app/nzcvm_data
+        read_only: true
+        bind:
+          create_host_path: false
+      # Models, while they are generated and until they are downloaded.
+      - type: bind
+        source: ${NZCVM_WEBAPP_SCRATCH_DIR:?}
+        target: /scratch
+        bind:
+          create_host_path: false
+    logging: &logging
+      driver: local
+      options: {max-size: 10m, max-file: "3"}
+    networks: [nzcvm_network]
+  nzcvm_webapp_frontend:
+    image: ${NZCVM_WEBAPP_FRONTEND_IMAGE_ID:?}
+    pull_policy: never
+    container_name: ${NZCVM_WEBAPP_NAME_PREFIX:-}nzcvm_webapp_frontend
+    restart: "no"
+    labels:
+      org.quakecore.nzcvm-webapp.service: nzcvm_webapp.service
+    ports: ["${NZCVM_WEBAPP_PUBLISH:-8888}:80"]
+    depends_on: [nzcvm_webapp_backend]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/model-versions/list"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 2s
+    logging: *logging
+    networks: [nzcvm_network]
+networks:
+  nzcvm_network:
+    driver: bridge

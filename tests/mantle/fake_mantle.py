@@ -152,7 +152,9 @@ def compose(args: list[str]) -> None:
                 if part == "frontend"
                 else "",
                 "scratch": os.environ["NZCVM_WEBAPP_SCRATCH_DIR"],
-                "models": os.environ["NZCVM_WEBAPP_MODEL_VERSIONS"],
+                "models": os.environ.get("NZCVM_WEBAPP_MODEL_VERSIONS", ""),
+                "engine": os.environ.get("NZCVM_WEBAPP_ENGINE_VERSION", ""),
+                "data_tag": os.environ.get("NZCVM_WEBAPP_DATA_TAG", ""),
             }
             save(state)
             start_container(state, name)
@@ -337,10 +339,12 @@ def systemctl(args: list[str]) -> None:
 
 
 def curl(args: list[str]) -> None:
-    """Answer the model list from whichever container holds the port."""
+    """Answer from whichever container holds the port, as its release does."""
     state = load()
     url = args[-1]
-    match = re.fullmatch(r"http://127\.0\.0\.1:(\d+)/model-versions/list", url)
+    match = re.fullmatch(
+        r"http://127\.0\.0\.1:(\d+)/(model-versions/list|api/settings)", url
+    )
     if not match:
         violation(f"unknown address {url}")
     ports = {match[1], f"127.0.0.1:{match[1]}"}
@@ -358,10 +362,19 @@ def curl(args: list[str]) -> None:
     of_new_release = is_new(container["image"]) and "8888" in ports
     if "port_does_not_answer" in state["faults"] and of_new_release:
         fail("curl: (28) Operation timed out", 28)
-    versions = container["models"].split()
-    if "wrong_model_list" in state["faults"]:
-        versions.pop()
-    print(json.dumps({"model_versions": [{"version": v} for v in versions]}))
+    # Release 2 has the first address, the releases after it the second.
+    if match[2] == "model-versions/list" and container["models"]:
+        versions = container["models"].split()
+        print(json.dumps({"model_versions": [{"version": v} for v in versions]}))
+    elif match[2] == "api/settings" and container["engine"]:
+        engine, data = container["engine"], container["data_tag"]
+        if "wrong_engine" in state["faults"]:
+            engine = "2026.1.1"
+        if "wrong_data_tag" in state["faults"]:
+            data = "v2026.1.1"
+        print(json.dumps({"engine": engine, "data": data, "start": {}}))
+    else:
+        fail("curl: (22) The requested URL returned error: 404", 22)
 
 
 def main() -> None:
@@ -407,7 +420,8 @@ def main() -> None:
             print("Filesystem  Size  Used Avail Use% Mounted on")
         case "chown", _:
             if "copy_is_damaged" in state["faults"]:
-                (Path(args[-1]) / "tomography/ep2020.h5").write_text("velocitiex\n")
+                damaged = Path(args[-1]) / "models/ep2020.zarr/zarr.json"
+                damaged.write_text("{damaged}\n")
         case "systemd-analyze", ["verify", path]:
             if not Path(path).is_file():
                 fail(f"Failed to load {path}")
