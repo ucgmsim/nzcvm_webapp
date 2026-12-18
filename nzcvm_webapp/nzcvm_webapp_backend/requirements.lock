@@ -733,7 +733,9 @@ markupsafe==3.0.4 \
 mashumaro==3.23 \
     --hash=sha256:a671279ce93119d41c54adcd767753ae68adb32b9473de2f9d5d1720d2376231 \
     --hash=sha256:ed69d5bc548c76efbb5286cc0e541a6b8796e621385f986e25b750364011abf5
-    # via nzcvm
+    # via
+    #   -r nzcvm_webapp/nzcvm_webapp_backend/../../requirements.txt
+    #   nzcvm
 mdurl==0.1.2 \
     --hash=sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8 \
     --hash=sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba
@@ -1041,6 +1043,7 @@ numpy==2.5.5 \
     --hash=sha256:fd47c92e0d1e53f9498b1a30305072434fbae6b5a305cbcab514f959e9ce0fab \
     --hash=sha256:ff5c1ab54a637c0adcdbb69ad10e5c4f1c4dedba69c0d1de383249b70c36908f
     # via
+    #   -r nzcvm_webapp/nzcvm_webapp_backend/../../requirements.txt
     #   bokeh
     #   cftime
     #   dask
@@ -1527,7 +1530,9 @@ pyproj==3.8.0 \
     --hash=sha256:f6e7aa6b2da0c7ae6b6185cb9769bf2f941c5f9cd0c246e98e04fc6751621eac \
     --hash=sha256:faa68c0996bdd3fd997d86c676e758b72a96209ab14b7c5e8b8dcf3b23f85881 \
     --hash=sha256:fe26eb69e78f8b8d30ee67a6a6cfc172dd6085bc2c164a7143568138cb3a5a39
-    # via nzcvm
+    # via
+    #   -r nzcvm_webapp/nzcvm_webapp_backend/../../requirements.txt
+    #   nzcvm
 python-dateutil==4.0.0 \
     --hash=sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c \
     --hash=sha256:d7295ff14fdc0f92f662100bfb6c551d160ca090f2939f1ec5b9794265c03f06
@@ -1763,7 +1768,9 @@ shapely==2.2.0 \
     --hash=sha256:f8cd733a66a2a10f461a70dde9fad7b2b62c6a48c7a66cea57ee6f1cd9f2bd2f \
     --hash=sha256:fdb599ec540cea5b635ac47bf24fca4cdfd1c39730ffc0b6cf0d2666b0dd9a33 \
     --hash=sha256:ff9e87b534edf35af65758fafb31ad3b797354cba9323899e263f450c69a2ff2
-    # via nzcvm
+    # via
+    #   -r nzcvm_webapp/nzcvm_webapp_backend/../../requirements.txt
+    #   nzcvm
 shellingham==1.5.4 \
     --hash=sha256:7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686 \
     --hash=sha256:8dbca0739d487e5bd35ab3ca4b36e11c4078f3a234bfce294b0a0291363404de
@@ -1905,6 +1912,7 @@ zarr==3.4.2 \
     --hash=sha256:645d64f292f457120fc0ca18dbe38f665b4c21aaea38a2a88b5eead8f06f3d28 \
     --hash=sha256:a21530a931ac3123b4a4aa17146d11eb9ace227733650d5efbebbbfe38053428
     # via
+    #   -r nzcvm_webapp/nzcvm_webapp_backend/../../requirements.txt
     #   nzcvm
     #   xarray
 zfpy==1.0.1 \

@@ -1,5 +1,12 @@
 Flask>=2.0
 PyYAML>=6.0
 tomli-w>=1.0
-h5py>=3.11
 nzcvm==2026.12.6
+# The engine needs these too, and decides their versions. The app reads the
+# engine's files and builds its configurations with them.
+h5py
+mashumaro
+numpy
+pyproj
+shapely
+zarr
