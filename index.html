@@ -39,8 +39,9 @@
         <h2>Model Parameters</h2>
         <p id="engine-note" class="engine-note">This site now generates models with the new
             <a href="https://github.com/ucgmsim/nzcvm#reading-the-output" target="_blank"
-                rel="noopener noreferrer">NZCVM engine</a>. Its files hold velocities in m/s, with Qp and Qs,
-            in a new layout, and there are no numbered model versions.</p>
+                rel="noopener noreferrer">NZCVM engine</a>. Its HDF5, Zarr and SW4 files and its profiles hold
+            velocities in m/s, with Qp and Qs, in a new layout. EMOD3D files keep EMOD3D's units. There are no
+            numbered model versions.</p>
         <form id="rectangle-form">
             <fieldset class="choice">
                 <legend>What the model is for:</legend>
@@ -170,7 +171,8 @@
                 <label><input type="radio" name="format" value="zarr"> Zarr (a folder, about half the size)</label>
                 <span class="field-error" data-for="format"></span>
             </div>
-            <div class="form-group" data-purposes="emod3d">The three binary files that EMOD3D reads.</div>
+            <div class="form-group" id="emod3d-output" data-purposes="emod3d">The three binary files that EMOD3D
+                reads, in its units: Vp and Vs in km/s, density in g/cm³.</div>
             <div class="form-group" data-purposes="sw4">An sfile, for SW4 with topography.</div>
             <div class="form-group" data-purposes="profiles">A CSV table with a row for each sample.</div>
 

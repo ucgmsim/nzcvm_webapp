@@ -194,6 +194,9 @@ def test_unknown_key_is_refused(key: str):
         ("depth_km", float("nan")),
         ("depth_km", float("inf")),
         ("depth_km", 1e400),
+        # Python reads a long row of digits as a whole number of any size.
+        ("depth_km", 10**400),
+        ("depth_km", -(10**400)),
         ("depth_km", 0),
         ("depth_km", 1001),
         ("basins", "yes"),
@@ -228,6 +231,12 @@ def test_value_of_the_wrong_kind_is_refused(key: str, value: Any):
         (sw4(doubling_depths_km=[3.0]), "doubling_depths_km"),
         (sw4(doubling_depths_km=[0.0, 3.0]), "doubling_depths_km"),
         (sw4(doubling_depths_km=[3.0, "x"]), "doubling_depths_km"),
+        (sw4(doubling_depths_km=[3.0, 10**400]), "doubling_depths_km"),
+        (sw4(doubling_depths_km=[10**400, 10**401]), "doubling_depths_km"),
+        (
+            profiles(sites=[{"longitude": 10**400, "latitude": -43.6, "site": "A"}]),
+            "sites",
+        ),
         (sw4(doubling_depths_km="3, 25"), "doubling_depths_km"),
         (sw4(vs_floor="on"), "vs_floor"),
         (profiles(depth_m=0), "depth_m"),

@@ -165,6 +165,9 @@ async function generateModelAndDownload() {
     const formData = window.lastPreviewRequest;
     const estimatedSeconds = window.lastPreview.seconds;
     statusMessage.dataset.about = 'run';
+    // Until this run has ended, the button starts no other one.
+    window.runUnderWay = true;
+    document.getElementById('generateBtn').disabled = true;
 
     const estimatedTotal = Math.max(0, Math.round(estimatedSeconds)); // Ensure non-negative integer
     let expectedEnd = null; // Set when the server starts generating the model
@@ -256,6 +259,8 @@ async function generateModelAndDownload() {
     } finally {
         // From now on a message about the form may replace this one.
         statusMessage.dataset.about = 'done';
+        window.runUnderWay = false;
+        document.getElementById('generateBtn').disabled = !window.lastPreview;
     }
 }
 

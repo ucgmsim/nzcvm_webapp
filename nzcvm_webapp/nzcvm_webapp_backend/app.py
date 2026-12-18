@@ -35,7 +35,11 @@ def outlines_file() -> Path:
 
 def requested() -> object:
     """Return the request's body, parsed, or None if it is not JSON."""
-    return request.get_json(force=True, silent=True)
+    try:
+        return request.get_json(force=True, silent=True)
+    except RecursionError:
+        # Brackets nested more deeply than the parser can follow.
+        return None
 
 
 def refusal(refused: Refused) -> tuple[Response, int]:
@@ -193,13 +197,15 @@ def send_zip(run_id: str) -> tuple[Response, int]:
         The zip, or the status 404 if there is none.
     """
     zip_path = runs.zip_path(run_id)
-    if not zip_path.exists():
+    try:
+        response = send_file(
+            zip_path,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=runs.download_name(run_id),
+        )
+    except FileNotFoundError:
+        # There never was such a run, or it is being removed at this moment.
         return jsonify({"error": "No such model"}), 404
-    response = send_file(
-        zip_path,
-        mimetype="application/zip",
-        as_attachment=True,
-        download_name=runs.download_name(run_id),
-    )
     response.headers["Cache-Control"] = "no-store"
     return response, response.status_code

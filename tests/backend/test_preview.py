@@ -250,6 +250,31 @@ def test_site_outside_the_extent_is_refused():
     assert "INSIDE" not in str(refusal.value)
 
 
+@pytest.mark.parametrize(
+    "body, field",
+    [
+        # The test data's tomography ends 30 km down.
+        (small_general(depth_km=30.0, spacing_z_m=1000.0), "depth_km"),
+        (small_general(depth_km=29.5, spacing_z_m=1000.0), "depth_km"),
+        (small_emod3d(depth_km=40.0, spacing_m=500.0), "depth_km"),
+        (small_sw4(depth_km=30.0), "depth_km"),
+        (small_profiles(depth_m=31_000.0, spacing_z_m=500.0), "depth_m"),
+    ],
+)
+def test_model_that_reaches_below_the_tomography_is_refused(body: dict, field: str):
+    """Below it the engine has nothing, and would fill in the lowest Vs it may."""
+    with pytest.raises(Refused) as refusal:
+        preview.preview(parse(body))
+    assert refusal.value.field == field
+    assert "30 km" in str(refusal.value)
+    assert "tomography" in str(refusal.value)
+
+
+def test_model_that_ends_a_cell_above_the_tomographys_bottom_is_accepted():
+    seen = preview.preview(parse(small_general(depth_km=29.0, spacing_z_m=1000.0)))
+    assert seen.grids[0]["nz"] == 30
+
+
 def test_model_over_the_limit_is_refused(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "MAX_MODEL_BYTES", 100_000)
     with pytest.raises(Refused) as refusal:

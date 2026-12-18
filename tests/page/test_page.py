@@ -366,6 +366,72 @@ def test_profiles_without_sites_say_what_is_missing(page: Page, site: StandInSit
     expect(error_at(page, "sites")).to_have_text("Upload a file of sites first.")
 
 
+def test_more_sites_than_the_limit_are_refused_by_the_page(
+    page: Page, site: StandInSite
+):
+    """A file of a whole country's stations is larger than a request may be."""
+    stations = "".join(
+        f"172.{n % 100:02d} -43.{n % 97:02d} S{n}\n" for n in range(2001)
+    )
+    page.set_input_files(
+        "#location-file-input",
+        files=[{"name": "s.ll", "mimeType": "text/plain", "buffer": stations.encode()}],
+    )
+    choose(page, "profiles")
+    expect(error_at(page, "sites")).to_have_text(
+        "There are 2,001 sites. The most is 2,000."
+    )
+    expect(page.locator("#generateBtn")).to_be_disabled()
+    # The page says so itself: such a request never reaches the server.
+    asked = site.previews_after(3 * PREVIEW_DELAY_MS / 1000)
+    assert [body for body in asked if body["purpose"] == "profiles"] == []
+
+
+def test_request_that_is_too_large_is_explained(page: Page, site: StandInSite):
+    site.preview = lambda _: (413, {})
+    change(page, "depth-km", "20")
+    expect(status(page)).to_contain_text("too large")
+    assert "could not be reached" not in status(page).inner_text()
+
+
+def test_emod3d_output_names_its_own_units(page: Page):
+    """The engine writes those files in EMOD3D's units, not in m/s."""
+    expect(page.locator("#engine-note")).to_contain_text("EMOD3D")
+    choose(page, "emod3d")
+    output = page.locator("#emod3d-output")
+    expect(output).to_be_visible()
+    expect(output).to_contain_text("km/s")
+    expect(output).to_contain_text("g/cm")
+
+
+def test_generate_button_is_off_while_a_model_is_generated(
+    page: Page, site: StandInSite
+):
+    button = page.locator("#generateBtn")
+    site.answers = ["running"]
+    generate(page)
+    expect(button).to_be_disabled()
+    # A change of the form brings a new preview, which must not switch it on.
+    change(page, "depth-km", "25")
+    expect(page.locator("#downloadBtn")).to_be_enabled()
+    expect(button).to_be_disabled()
+    page.evaluate("document.getElementById('generateBtn').click()")
+    with page.expect_download():
+        site.answers = ["done"]
+    expect(status(page)).to_have_class("status-green")
+    expect(button).to_be_enabled()
+    assert len(site.requests) == 1
+
+
+def test_generate_button_comes_back_after_a_run_that_failed(
+    page: Page, site: StandInSite
+):
+    site.answers = ["running", "failed"]
+    generate(page)
+    expect(status(page)).to_have_class("status-red")
+    expect(page.locator("#generateBtn")).to_be_enabled()
+
+
 def test_engine_and_data_versions_are_shown(page: Page):
     expect(page.locator("#engine-version")).to_contain_text("2026.12.6")
     expect(page.locator("#engine-version")).to_contain_text("v2026.12.6")

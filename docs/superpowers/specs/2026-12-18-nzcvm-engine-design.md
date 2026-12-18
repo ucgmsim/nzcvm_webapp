@@ -249,7 +249,8 @@ type and a range. From it the server builds the engine's config:
 - **Paths.** Always the release's own, under `/nzcvm`. No path, glob or layer
   type comes from the request.
 - **Checks beyond the engine's own.** The model's footprint, or every site,
-  lies inside the tomography's extent. The model's size is at most 2 GB before
+  lies inside the tomography's extent, and its deepest cell ends above the
+  tomography's bottom (750 km), below which the engine has nothing. The model's size is at most 2 GB before
   zipping. At most 2,000 sites. A refused request gets status 400 and a
   sentence that the page shows beside the field.
 

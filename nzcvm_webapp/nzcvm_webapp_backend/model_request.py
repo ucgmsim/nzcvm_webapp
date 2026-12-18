@@ -200,16 +200,23 @@ def parse(body: object) -> ModelRequest:
     return request
 
 
+def _in_range(value: object, lowest: float, highest: float) -> bool:
+    """Tell whether a value from JSON is a number between two others.
+
+    A boolean is an integer in Python, JSON can hold infinity, and a long row
+    of digits is a whole number too large to be turned into a float.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    if isinstance(value, float) and not math.isfinite(value):
+        return False
+    return lowest <= value <= highest
+
+
 def _number(key: str, value: object) -> float:
     """Return a request's number, if it is one and in its range."""
     name, unit, lowest, highest = NUMBERS[key]
-    # A boolean is an integer in Python, and JSON can hold infinity.
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, int | float)
-        or not math.isfinite(value)
-        or not lowest <= value <= highest
-    ):
+    if not _in_range(value, lowest, highest):
         raise Refused(
             f"{name} must be a number from {lowest:g} to {highest:g} {unit}.", key
         )
@@ -229,15 +236,11 @@ def _doubling_depths(value: object) -> tuple[float, float]:
     sentence = "The doubling depths must be two rising depths over 0 km."
     if not isinstance(value, list) or len(value) != 2:
         raise Refused(sentence, key)
-    for depth in value:
-        if (
-            isinstance(depth, bool)
-            or not isinstance(depth, int | float)
-            or not math.isfinite(depth)
-        ):
-            raise Refused(sentence, key)
+    deepest = NUMBERS["depth_km"][3]
+    if not all(_in_range(depth, 0, deepest) for depth in value):
+        raise Refused(sentence, key)
     first, second = (float(depth) for depth in value)
-    if not 0 < first < second <= NUMBERS["depth_km"][3]:
+    if not 0 < first < second:
         raise Refused(sentence, key)
     return first, second
 

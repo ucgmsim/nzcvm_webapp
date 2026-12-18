@@ -112,6 +112,40 @@ def test_number_that_json_should_not_have_is_refused(client: FlaskClient, number
     assert response.get_json()["field"] == "depth_km"
 
 
+@pytest.mark.parametrize("address", ["/api/preview", "/api/runs"])
+def test_number_with_hundreds_of_digits_is_refused_not_an_error(
+    client: FlaskClient, address: str
+):
+    body = json.dumps(small_general()).replace(
+        '"depth_km": 2.0', '"depth_km": 1' + "0" * 400
+    )
+    response = client.post(address, data=body, content_type="application/json")
+    assert response.status_code == 400
+    assert response.get_json()["field"] == "depth_km"
+
+
+@pytest.mark.parametrize("address", ["/api/preview", "/api/runs"])
+def test_json_nested_too_deeply_to_read_is_refused_not_an_error(
+    client: FlaskClient, address: str
+):
+    body = "[" * 100_000 + "]" * 100_000
+    response = client.post(address, data=body, content_type="application/json")
+    assert response.status_code == 400
+    assert response.get_json()["field"] is None
+
+
+def test_download_of_a_run_that_is_removed_at_that_moment_is_not_found(
+    client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    run_id = "5c0b3f0e-6a52-4a0c-9d3e-1f2a3b4c5d6e"
+    folder = tmp_path / "scratch" / run_id
+    folder.mkdir(parents=True)
+    # The zip is there, but what names it has just been removed with the run.
+    (folder / "nzcvm_output.zip").write_bytes(b"PK")
+    response = client.get(f"/api/runs/{run_id}/download")
+    assert response.status_code == 404
+
+
 def test_run_follows_a_request(client: FlaskClient):
     started = client.post("/api/runs", json=small_general())
     assert started.status_code == 202

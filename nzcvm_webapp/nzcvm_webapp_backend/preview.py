@@ -96,7 +96,9 @@ def preview(request: ModelRequest) -> Preview:
         than the site generates.
     """
     root = settings.data_root()
-    # The engine must not be asked to build a grid of 10^15 points.
+    # The engine must not be asked about a grid of 10^15 points. This count is
+    # arithmetic, and can be well under the engine's own for an SW4 grid under
+    # high ground; the engine's count decides, below.
     _check_size(request, _rough_points(request), 2 * settings.MAX_MODEL_BYTES)
     _check_place(request, root)
     config = build_config(request, root)
@@ -243,7 +245,8 @@ def _size_text(size: float) -> str:
 
 
 def _check_place(request: ModelRequest, root: Path) -> None:
-    """Refuse a request whose centre or sites lie outside the tomography."""
+    """Refuse a request that leaves the tomography, at its centre, sites or bottom."""
+    _check_depth(request, root)
     tomography = _tomography(root)
     if request.purpose == "profiles":
         outside = [
@@ -261,6 +264,42 @@ def _check_place(request: ModelRequest, root: Path) -> None:
         raise Refused(
             "The area lies outside the extent of the tomography model.", "origin_lat"
         )
+
+
+def _check_depth(request: ModelRequest, root: Path) -> None:
+    """Refuse a model that reaches below the tomography.
+
+    The engine has nothing below it, and would fill those levels with the
+    lowest Vs that it may. The deepest cell must lie above the bottom as a
+    whole, because depth averaging samples all of it.
+    """
+    bottom = _tomography_bottom(root)
+    if request.purpose == "profiles":
+        key, depth, spacing = "depth_m", request.depth_m, request.spacing_z_m
+    else:
+        key, depth = "depth_km", 1000 * request.depth_km
+        spacing = {
+            "general": request.spacing_z_m,
+            "emod3d": request.spacing_m,
+            # The deepest of the three blocks, at most.
+            "sw4": 4 * (request.finest_spacing_m or 0),
+        }[request.purpose]
+    # The mesh's numbers are 4-byte floats: a metre is their precision here.
+    if depth + spacing > bottom + 1:
+        raise Refused(
+            f"The model would reach below the tomography model, which ends "
+            f"{bottom / 1000:g} km down. Make it shallower, so that its deepest "
+            "cell ends above that.",
+            key,
+        )
+
+
+@functools.cache
+def _tomography_bottom(root: Path) -> float:
+    """Return how far down the tomography model reaches, in metres."""
+    mesh = zarr.open_group(root / "models" / settings.TOMOGRAPHY, mode="r")
+    # The mesh's box in the projection: west, south, top, east, north, bottom.
+    return float(mesh.attrs["aabb"][5])
 
 
 def _contains(area: shapely.Polygon, longitude: float, latitude: float) -> bool:

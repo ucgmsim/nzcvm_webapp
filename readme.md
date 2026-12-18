@@ -21,7 +21,8 @@ purpose.
 | Profiles at sites | A column under each uploaded site | `profiles.csv` |
 
 Velocities are in m/s, densities in kg/m³, and positions in metres in NZTM2000
-(EPSG:2193). The engine's readme describes
+(EPSG:2193), except in the EMOD3D files, which have EMOD3D's units: km/s and
+g/cm³, and no Qp or Qs. The engine's readme describes
 [how to read the output](https://github.com/ucgmsim/nzcvm#reading-the-output).
 
 The processing steps and their values are the team's standard settings for the

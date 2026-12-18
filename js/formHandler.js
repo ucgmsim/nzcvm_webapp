@@ -67,7 +67,10 @@ function showFieldError(key, message) {
 
 function setFormButtons(enabled) {
     FORM_BUTTONS.forEach(id => {
-        document.getElementById(id).disabled = !enabled;
+        // While a model is generated, another click must not start a second one:
+        // the site generates two at a time for everybody.
+        const busy = id === 'generateBtn' && window.runUnderWay;
+        document.getElementById(id).disabled = !enabled || busy;
     });
 }
 
@@ -149,11 +152,20 @@ function schedulePreview(delay = PREVIEW_DELAY_MS) {
 async function requestPreview() {
     const number = previewNumber;
     const request = collectRequest();
-    if (request.purpose === 'profiles' && request.sites.length === 0) {
-        showPreview(null);
-        showFormStatus('');
-        showFieldError('sites', 'Upload a file of sites first.');
-        return;
+    if (request.purpose === 'profiles') {
+        // The server would say the same, but a request with far too many sites is
+        // larger than it reads at all.
+        const most = siteSettings.limits.sites;
+        const count = request.sites.length;
+        const problem = count === 0 ? 'Upload a file of sites first.'
+            : count > most ? `There are ${count.toLocaleString('en-NZ')} sites. The most is ${most.toLocaleString('en-NZ')}.`
+                : null;
+        if (problem) {
+            showPreview(null);
+            showFormStatus('');
+            showFieldError('sites', problem);
+            return;
+        }
     }
     let response, answer;
     try {
@@ -182,6 +194,10 @@ async function requestPreview() {
         showPreview(null);
         showFieldError(answer.field, answer.error);
         showFormStatus(answer.field ? '' : answer.error);
+    } else if (response && response.status === 413) {
+        showPreview(null);
+        showFieldError(null, '');
+        showFormStatus('This request is too large for the server.');
     } else {
         showPreview(null);
         showFieldError(null, '');
