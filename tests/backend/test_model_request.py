@@ -1,6 +1,7 @@
 """Requests: which are refused, and the engine's config for the others."""
 
 import copy
+import itertools
 from pathlib import Path
 from typing import Any
 
@@ -342,7 +343,7 @@ def bearing_of_the_long_side(footprint: Any) -> float:  # a shapely polygon
     import pyproj
 
     corners = list(footprint.minimum_rotated_rectangle.exterior.coords)
-    sides = list(zip(corners, corners[1:], strict=False))
+    sides = list(itertools.pairwise(corners))
     start, end = max(sides, key=lambda side: math.dist(*side))
     to_degrees = pyproj.Transformer.from_crs(settings.CRS, "EPSG:4326", always_xy=True)
     (lon1, lat1), (lon2, lat2) = (

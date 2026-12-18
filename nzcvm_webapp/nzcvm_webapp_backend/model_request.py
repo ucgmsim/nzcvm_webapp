@@ -87,7 +87,7 @@ PURPOSE_NAMES = {
 }
 
 
-class Refused(ValueError):
+class Refused(ValueError):  # noqa: N818 # it is an answer to a user, not a fault
     """A request that the app does not carry out.
 
     Parameters
@@ -99,6 +99,7 @@ class Refused(ValueError):
     """
 
     def __init__(self, message: str, field: str | None = None) -> None:
+        """Keep the sentence and the key that it is about."""
         super().__init__(message)
         self.field = field
 
