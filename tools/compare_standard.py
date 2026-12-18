@@ -22,9 +22,7 @@ STANDARD = (
 )
 
 
-def differences(
-    ours: Any, theirs: Any, where: str = "nzcvm"
-) -> list[str]:  # Any YAML value
+def differences(ours: Any, theirs: Any, where: str = "nzcvm") -> list[str]:
     """List where two parsed YAML values differ.
 
     Parameters
