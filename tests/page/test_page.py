@@ -8,7 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 from playwright.sync_api import Browser, Page, expect, sync_playwright
-from stand_in_site import FOOTPRINT, PREVIEW, StandInSite
+from stand_in_site import FOOTPRINT, PREVIEW, RUN_ID, StandInSite
 
 # The page checks on a run this often here; every few seconds for its users.
 INTERVAL_MS = 50
@@ -498,6 +498,88 @@ def test_run_that_dies_is_explained(
     checks = site.checks
     page.wait_for_timeout(INTERVAL_MS * 5)
     assert site.checks == checks == 2
+
+
+def test_generate_sends_the_forms_request_to_runs(page: Page, site: StandInSite):
+    upload_sites(page)
+    choose(page, "profiles")
+    expect(page.locator("#generateBtn")).to_be_enabled()
+    with page.expect_download():
+        generate(page)
+    (request,) = site.requests
+    assert request == site.previews[-1]
+    assert request["purpose"] == "profiles" and len(request["sites"]) == 3
+
+
+def test_countdown_starts_from_the_servers_estimate(page: Page, site: StandInSite):
+    site.answers = ["running"]
+    site.preview = lambda _: (200, PREVIEW | {"seconds": 90})
+    change(page, "depth-km", "31")
+    expect(page.locator("#grid-runtime-display span")).to_have_text("90 s")
+    generate(page)
+    expect(status(page)).to_contain_text("remaining: 1:2")
+
+
+def test_busy_site_is_explained(page: Page, site: StandInSite):
+    busy = "The site is busy. Try again in a few minutes."
+    site.start = lambda _: (503, {"error": busy})
+    generate(page)
+    expect(status(page)).to_have_text(busy)
+    expect(status(page)).to_have_class("status-red")
+    assert site.checks == 0
+    # The form can be sent again.
+    site.start = lambda _: (202, {"id": RUN_ID})
+    with page.expect_download():
+        generate(page)
+    expect(status(page)).to_have_class("status-green")
+
+
+def test_refusal_at_the_start_is_shown(page: Page, site: StandInSite):
+    sentence = "Depth must be a number from 0.1 to 1000 km."
+    site.start = lambda _: (400, {"error": sentence, "field": "depth_km"})
+    generate(page)
+    expect(error_at(page, "depth_km")).to_have_text(sentence)
+    expect(status(page)).to_have_text(sentence)
+    expect(status(page)).to_have_class("status-red")
+    assert site.checks == 0
+
+
+def test_refusal_at_the_start_without_a_field_is_shown(page: Page, site: StandInSite):
+    sentence = "The model would be about 2.57 GB."
+    site.start = lambda _: (400, {"error": sentence, "field": None})
+    generate(page)
+    expect(status(page)).to_have_text(sentence)
+
+
+def test_reload_request_is_shown(page: Page, site: StandInSite):
+    """A later release may answer this page as this release answers older ones."""
+    site.start = lambda _: (410, {"error": "This page is out of date. Reload it."})
+    generate(page)
+    expect(status(page)).to_have_text("This page is out of date. Reload it.")
+    expect(status(page)).to_have_class("status-red")
+
+
+def test_start_that_is_not_answered_is_explained(page: Page, site: StandInSite):
+    site.start = lambda _: (502, {})
+    generate(page)
+    expect(status(page)).to_contain_text("could not start your model")
+    expect(status(page)).to_have_class("status-red")
+    assert "{" not in status(page).inner_text()
+
+
+def test_download_is_named_by_the_server(page: Page):
+    with page.expect_download() as download:
+        generate(page)
+    assert download.value.suggested_filename == "nzcvm_general_x.zip"
+
+
+def test_success_names_the_new_output_format(page: Page):
+    with page.expect_download():
+        generate(page)
+    link = status(page).locator("a[target=_blank]")
+    expect(link).to_have_attribute(
+        "href", "https://github.com/ucgmsim/nzcvm#reading-the-output"
+    )
 
 
 def test_locations_can_be_uploaded(page: Page):

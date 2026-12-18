@@ -124,6 +124,28 @@ async function waitForRun(runId, onState) {
     }
 }
 
+// Function to turn the server's answer to a request that it did not start into an
+// error. The server answers with a sentence for the user: 400 if the request is
+// refused, with the field that the sentence is about; 503 if the site is busy;
+// 410 if this page is from an earlier release.
+async function startError(response) {
+    let answer = null;
+    try {
+        answer = await response.json();
+    } catch (notJson) {
+        // A proxy's own error page, for example
+    }
+    if (!answer || typeof answer.error !== 'string') {
+        return new Error(`The server could not start your model (status ${response.status}). Please try again in a few minutes.`);
+    }
+    if (response.status === 400 && answer.field) {
+        showFieldError(answer.field, answer.error);
+    }
+    const error = new Error(answer.error);
+    error.fromServer = true;
+    return error;
+}
+
 // Function to trigger the backend model generation and download results
 async function generateModelAndDownload() {
     // Clear any existing timer interval
@@ -195,9 +217,7 @@ async function generateModelAndDownload() {
             body: JSON.stringify(formData),
         });
         if (!response.ok) {
-            // Try to get error message from response body
-            const errorText = await response.text();
-            throw new Error(`Network response was not ok: ${response.statusText}. Server message: ${errorText || 'No details'}`);
+            throw await startError(response);
         }
         const runId = (await response.json()).id;
 
@@ -230,7 +250,8 @@ async function generateModelAndDownload() {
     } catch (error) {
         stopTimer();
         console.error('Error generating model:', error);
-        statusMessage.textContent = `Error: ${error.message}`; // Display detailed error
+        // What the server said about the request is shown as it is.
+        statusMessage.textContent = error.fromServer ? error.message : `Error: ${error.message}`;
         statusMessage.className = 'status-red';
     } finally {
         // From now on a message about the form may replace this one.
