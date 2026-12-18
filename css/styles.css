@@ -318,13 +318,6 @@ h2 {
     display: none !important;
 }
 
-.engine-note {
-    background: #fff8e1;
-    border-left: 4px solid #ff7800;
-    padding: 8px 10px;
-    font-size: 0.9em;
-}
-
 .choice {
     border: 1px solid #ccc;
     border-radius: 4px;

@@ -426,7 +426,10 @@ file with the mesh's name on each feature. `generate_model_outlines.py` and
   v2026.12.5, which was only the newest on the day of the trial.
 - Release 1's images are removed before this release is installed.
 - The page carries a note about the change. No one is told in any other way;
-  Andrew may want to tell his group.
+  Andrew may want to tell his group. (Release 20261221 took the note off the
+  page on 19 December 2026, at Andrew's request: it would soon have read as out
+  of date. The message after a download still links to the engine's
+  description of its output.)
 
 ## Left to the builder
 

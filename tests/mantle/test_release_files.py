@@ -39,8 +39,13 @@ def test_no_deployed_file_names_the_failing_raid():
     assert naming_it == []
 
 
-def test_release_20261220_names_one_engine_and_its_data():
-    values = settings(DEPLOY / "releases" / "20261220")
+# The releases before these had the engine before this one.
+WITH_THIS_ENGINE = [release for release in RELEASES if release.name >= "20261220"]
+
+
+@pytest.mark.parametrize("release", WITH_THIS_ENGINE, ids=lambda path: path.name)
+def test_release_names_one_engine_and_its_data(release: Path):
+    values = settings(release)
     tag = values["NZCVM_WEBAPP_DATA_TAG"]
     engine = values["NZCVM_WEBAPP_ENGINE_VERSION"]
     # A release of ucgmsim/nzcvm has the engine's version as its tag.
@@ -48,7 +53,7 @@ def test_release_20261220_names_one_engine_and_its_data():
     assert values["NZCVM_WEBAPP_DATA_NAME"] == f"nzcvm-{tag}"
     lock = DEPLOY.parents[1] / "nzcvm_webapp/nzcvm_webapp_backend/requirements.lock"
     assert f"nzcvm=={engine} " in lock.read_text()
-    manifest = (DEPLOY / "releases/20261220/data.sha256").read_text()
+    manifest = (release / "data.sha256").read_text()
     assert f"  ./{values['NZCVM_WEBAPP_DATA_MARKER']}\n" in manifest
     assert values["NZCVM_WEBAPP_CHECK_PATH"] == "api/settings"
     assert "NZCVM_WEBAPP_MODEL_VERSIONS" not in values
@@ -61,3 +66,21 @@ def test_page_server_passes_the_api_and_the_old_addresses_to_the_backend():
     # So that the backend can tell an old page to reload.
     assert "/run-nzcvm" in locations
     assert "/geojson/" not in locations and "/model-versions/" not in locations
+
+
+def test_release_20261221_changes_only_the_page():
+    """It is release 20261220 without the page's note about the new engine."""
+    before, after = (
+        settings(DEPLOY / "releases" / name) for name in ("20261220", "20261221")
+    )
+    changed = {name for name in before | after if before.get(name) != after.get(name)}
+    assert changed == {
+        "NZCVM_WEBAPP_RELEASE_ID",
+        "NZCVM_WEBAPP_PREVIOUS_RELEASE_ID",
+        "NZCVM_WEBAPP_FRONTEND_IMAGE_ID",
+    }
+    manifests = [
+        (DEPLOY / "releases" / name / "data.sha256").read_bytes()
+        for name in ("20261220", "20261221")
+    ]
+    assert manifests[0] == manifests[1]

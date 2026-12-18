@@ -396,7 +396,6 @@ def test_request_that_is_too_large_is_explained(page: Page, site: StandInSite):
 
 def test_emod3d_output_names_its_own_units(page: Page):
     """The engine writes those files in EMOD3D's units, not in m/s."""
-    expect(page.locator("#engine-note")).to_contain_text("EMOD3D")
     choose(page, "emod3d")
     output = page.locator("#emod3d-output")
     expect(output).to_be_visible()
@@ -437,11 +436,11 @@ def test_engine_and_data_versions_are_shown(page: Page):
     expect(page.locator("#engine-version")).to_contain_text("v2026.12.6")
 
 
-def test_note_about_the_new_engine_is_shown(page: Page):
-    expect(page.locator("#engine-note")).to_contain_text("m/s")
-    expect(page.locator("#engine-note a")).to_have_attribute(
-        "href", "https://github.com/ucgmsim/nzcvm#reading-the-output"
-    )
+def test_page_does_not_announce_the_change_of_engine(page: Page):
+    """Such a note is out of date once the engine before is forgotten."""
+    expect(page.locator("#engine-version")).to_contain_text("nzcvm")
+    expect(page.locator("#engine-note")).to_have_count(0)
+    assert "now generates" not in page.inner_text("#form-container")
 
 
 def test_units_are_on_the_labels(page: Page):

@@ -24,7 +24,7 @@ in its folder, its data is named by the engine's release, and nothing is
 downloaded when the service starts. To change anything, make a new release.
 
 `data/nzcvm_data-c547c43` belongs to release 20261219, which had the engine
-before this one. It stays for as long as that release is the way back.
+before this one. It stays for as long as that release may be returned to.
 
 ## Files in this folder
 
@@ -80,9 +80,15 @@ before this one. It stays for as long as that release is the way back.
    tests/live/rehearse_update.sh /tmp/PREVIOUS PREVIOUS_DATA RELEASE ~/nzcvm-TAG
    ```
 
+   `PREVIOUS_DATA` is the data folder of the release that is installed. If the
+   new release has the same data, name the same folder twice. The rehearsal then
+   also checks that the update does not change a model.
+
 ## Installing a release
 
-Steps 1 and 2 need no sudo. The example installs release 20261220.
+Steps 1 and 2 need no sudo. The example installs release 20261220, whose data
+was new. A release with the data that is installed already, such as 20261221,
+skips step 2 and does not copy `fetch-data.sh`.
 
 1. Copy the release to Mantle.
 
@@ -134,19 +140,23 @@ app's entry there up to date.
 
 ## Going back
 
-From release 20261220 to the one before it:
+From release 20261221 to the one before it:
 
 ```bash
-sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261220/rollback-public.sh
+sudo bash /mnt/new_data/web_apps/nzcvm_webapp/releases/20261221/rollback-public.sh
 ```
 
 This can be run again if it is interrupted. It needs the previous release's
 images and data, so do not remove them until the new release has proved itself.
 
+Release 20261221 is release 20261220 without the page's note about the change
+of engine. The two have the same backend image and the same data, so a page of
+either works with the other.
+
 Release 20261219 has the engine before this one, `velocity_modelling`, with its
 numbered model versions. A page of that release which is open when release
 20261220 takes over is told to reload, and one of release 20261220 which is open
-after a rollback gets no answer until it is reloaded.
+after a rollback to it gets no answer until it is reloaded.
 
 Release 20261218 was the move to the new drive. It cannot be returned to: its
 images, and the containers from before the move, were removed to make room on

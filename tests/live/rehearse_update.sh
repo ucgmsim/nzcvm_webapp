@@ -3,8 +3,9 @@
 # data on real Docker, starting from the release that is installed on Mantle.
 # Only what needs Mantle or root is stood in for. It takes about eight minutes.
 #
-# The release that is installed there, 20261219, has the engine before this one.
-# Its models are asked for in its own way, and the new release's in theirs.
+# The installed release may be 20261219, which has the engine before this one:
+# its models are asked for in its own way. A release after it is asked as the new
+# one is, and if both have the same engine and data, their models must be equal.
 #
 # Do not change this file while it runs: bash reads it as it goes.
 set -euo pipefail
@@ -12,8 +13,8 @@ set -euo pipefail
 if (( $# != 4 )); then
     echo "Usage: $0 PREVIOUS_RELEASE PREVIOUS_DATA RELEASE_ID DATA_DIR" >&2
     echo "PREVIOUS_RELEASE is a copy of the folder installed on Mantle, such as" >&2
-    echo "/mnt/new_data/web_apps/nzcvm_webapp/releases/20261219. The two data" >&2
-    echo "folders are copies made by fetch-data.sh." >&2
+    echo "/mnt/new_data/web_apps/nzcvm_webapp/releases/20261220. The two data" >&2
+    echo "folders are copies made by fetch-data.sh, and may be the same one." >&2
     exit 2
 fi
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -22,8 +23,11 @@ previous_data=$(cd -- "$2" && pwd)
 release_id=$3
 data=$(cd -- "$4" && pwd)
 site=http://127.0.0.1:8888/
-setting() { (source "$1/deployment.env" && echo "${!2}"); }
+setting() { (source "$1/deployment.env" && echo "${!2:-}"); }
 previous_id=$(setting "$previous" NZCVM_WEBAPP_RELEASE_ID)
+# Release 20261219 does not name the address that answers when its site is up.
+previous_check=$(setting "$previous" NZCVM_WEBAPP_CHECK_PATH)
+engine_before() { [[ "$previous_check" != api/settings ]]; }
 
 [[ $(hostname -s) != mantle ]] || { echo "Never rehearse on Mantle." >&2; exit 1; }
 docker=(docker --host "unix:///run/user/$(id -u)/docker.sock")
@@ -84,7 +88,11 @@ old_request() {
  "TOPO_TYPE": "SQUASHED_TAPERED"}
 JSON
 }
-# Generate a model with the previous release, and unpack it: FOLDER [WIDTH_KM]
+# Generate a small model with the previous release, and unpack it: FOLDER
+previous_model() {
+    if engine_before; then old_model "$1"; else check_site model "$site" "$1"; fi
+}
+# The same with the engine before this one: FOLDER [WIDTH_KM]
 old_model() {
     local run
     run=$(curl --fail --silent --json "$(old_request "${2:-20}")" "${site}run-nzcvm/start" | grep -oE '[0-9a-f-]{36}')
@@ -121,6 +129,8 @@ check_previous_release_is_back() {
     on_mantle systemctl is-active nzcvm_webapp.service || fail "the service is not active"
     wait_for_site
     check_site compare "$site" "$work/before"
+    curl --fail --silent --output /dev/null "$site${previous_check:-model-versions/list}" \
+        || fail "the previous release does not answer at its own address"
     check_kept_containers
 }
 check_kept_containers() {
@@ -245,35 +255,59 @@ on_mantle systemctl daemon-reload
 on_mantle systemctl start nzcvm_webapp.service
 wait_for_site
 check_site save "$site" "$work/before"
-old_model "$work/previous-model"
+previous_model "$work/previous-model"
 
 step "Make the bundle, and forget its images"
 "$repo/deploy/mantle/make-bundle.sh" "$release_id" "$bundle"
-cp -R --reflink=auto -- "$data" "$bundle/$(setting "$bundle" NZCVM_WEBAPP_DATA_NAME)"
+data_name=$(setting "$bundle" NZCVM_WEBAPP_DATA_NAME)
+if [[ "$data_name" == "$(setting "$previous" NZCVM_WEBAPP_DATA_NAME)" ]]; then
+    # As on Mantle: data that is installed already is not staged again.
+    echo "The data, $data_name, is installed already."
+    data_is_new=false
+else
+    cp -R --reflink=auto -- "$data" "$bundle/$data_name"
+    data_is_new=true
+fi
 ls -lh "$bundle/images.tar.gz"
 images=("$(setting "$bundle" NZCVM_WEBAPP_BACKEND_IMAGE_ID)" "$(setting "$bundle" NZCVM_WEBAPP_FRONTEND_IMAGE_ID)")
-"${docker[@]}" image rm --force "${images[@]}" > /dev/null
+installed="$(setting "$previous" NZCVM_WEBAPP_BACKEND_IMAGE_ID) $(setting "$previous" NZCVM_WEBAPP_FRONTEND_IMAGE_ID)"
 for image in "${images[@]}"; do
+    # As on Mantle: an image that the installed release runs is there already.
+    if [[ " $installed " == *" $image "* ]]; then echo "$image is in use, and stays."; continue; fi
+    "${docker[@]}" image rm --force "$image" > /dev/null
     ! "${docker[@]}" image inspect "$image" > /dev/null 2>&1 || fail "$image is still there"
 done
 
 step "Check"
 output=$(on_mantle bash "$bundle/install-public.sh" --check)
 echo "$output"
-[[ "$output" == *"Nothing was changed"* && ! -e "$app/releases/$release_id" && ! -e "$app/data/$(setting "$bundle" NZCVM_WEBAPP_DATA_NAME)" ]] \
-    || fail "--check changed something"
+[[ "$output" == *"Nothing was changed"* && ! -e "$app/releases/$release_id" ]] || fail "--check changed something"
+if "$data_is_new" && [[ -e "$app/data/$data_name" ]]; then fail "--check installed the data"; fi
 
-step "Install while the old release generates a model"
-old_model "$work/during" &
-request=$!
-for (( second = 0; second < 20; second++ )); do
-    [[ -z $(find "$app/scratch" -name nzcvm_output) ]] || break
-    sleep 1
-done
+step "Install while the installed release generates a model"
+if engine_before; then
+    old_model "$work/during" &
+    request=$!
+    for (( second = 0; second < 20; second++ )); do
+        [[ -z $(find "$app/scratch" -name nzcvm_output) ]] || break
+        sleep 1
+    done
+else
+    # Large enough to be under way while the installer checks the data.
+    run=$(start_run 300)
+fi
 if output=$(on_mantle bash "$bundle/install-public.sh" 2>&1); then fail "it did not refuse"; fi
 [[ "$output" == *"A model is being generated"* ]] || fail "it refused for another reason: $output"
-wait "$request" || fail "the model request was cut off"
-check_site compare-models "$work/previous-model" "$work/during"
+if engine_before; then
+    wait "$request" || fail "the model request was cut off"
+    check_site compare-models "$work/previous-model" "$work/during"
+else
+    until [[ $(curl --silent "${site}api/runs/$run") == *'"done"'* ]]; do
+        [[ $(curl --silent "${site}api/runs/$run") == *'"'@(queued|running|done)'"'* ]] || fail "the run was cut off"
+        sleep 1
+    done
+    echo "It refused, and the model was finished."
+fi
 check_previous_release_is_back
 
 step "A new release that does not start"
@@ -311,9 +345,14 @@ step "Install"
 on_mantle bash "$bundle/install-public.sh"
 check_site save "$site" "$work/new-site"
 check_site model "$site" "$work/new-model"
+if ! engine_before && ! "$data_is_new" \
+    && [[ $(setting "$bundle" NZCVM_WEBAPP_ENGINE_VERSION) == "$(setting "$previous" NZCVM_WEBAPP_ENGINE_VERSION)" ]]; then
+    # The same engine and data: the update must not change a model.
+    check_site compare-models "$work/previous-model" "$work/new-model"
+fi
 answer=$(curl --silent --write-out '%{http_code}' --json "$(old_request 20)" "${site}run-nzcvm/start")
-[[ "$answer" == *"This page is out of date. Reload it."*410 ]] || fail "a page from before the update gets: $answer"
-echo "A page from before the update is told to reload."
+[[ "$answer" == *"This page is out of date. Reload it."*410 ]] || fail "a page of release 20261219 gets: $answer"
+echo "A page of release 20261219 is told to reload."
 mounts=$("${docker[@]}" inspect --format '{{range .Mounts}}{{println .Source .Destination .RW}}{{end}}' nzcvm_webapp_backend | sort | grep .)
 expected=$(printf '%s\n' "$app/data/$(setting "$bundle" NZCVM_WEBAPP_DATA_NAME) /nzcvm false" "$app/scratch /scratch true" | sort)
 [[ "$mounts" == "$expected" ]] || fail "unexpected mounts: $mounts"
@@ -356,8 +395,7 @@ step "Roll back, from a folder that the service's account cannot enter"
 mkdir "$work/closed"
 (cd "$work/closed" && chmod 000 . && on_mantle bash "$app/releases/$release_id/rollback-public.sh")
 check_previous_release_is_back
-curl --fail --silent --output /dev/null "${site}model-versions/list" || fail "the previous release does not list its models"
-old_model "$work/after-rollback"
+previous_model "$work/after-rollback"
 check_site compare-models "$work/previous-model" "$work/after-rollback"
 
 step "Install again after the rollback"
