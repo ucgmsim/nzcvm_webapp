@@ -1,0 +1,15 @@
+name: Tests
+on: [pull_request]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # The backend's tests run the real engine on data that they build
+      # themselves. The page's tests use the runner's Google Chrome.
+      - run: >
+          uv run --no-project --python 3.13
+          --with-requirements nzcvm_webapp/nzcvm_webapp_backend/requirements.lock
+          --with pytest --with pytest-xdist --with playwright
+          pytest -q -n 4

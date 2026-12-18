@@ -10,36 +10,6 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
-def create_config_file(
-    config_data: dict[str, str | float | int], directory: str | Path
-) -> Path:
-    """Creates a temporary config file from a dictionary.
-    Assumes keys in config_data are already in the correct (uppercase) format.
-
-    Parameters
-    ----------
-    config_data : dict[str, str | float | int]
-        A dictionary containing configuration key-value pairs.
-        Keys are expected to be uppercase strings representing configuration
-        parameter names, and values can be strings, floats, or integers.
-    directory : str | Path
-        The path to the directory where the configuration file will be created.
-
-    Raises
-    ------
-    OSError
-        If there is an issue creating or writing to the config file.
-    """
-    config_content = [f"{key}={value}" for key, value in config_data.items()]
-    config_path = Path(directory) / "nzcvm.cfg"
-    with open(config_path, "w") as f:
-        f.write("\n".join(config_content))
-    logger.info(f"Generated config file at: {config_path}")
-    logger.info("Config file content:")
-    logger.info("\n".join(config_content))  # Log the actual content written
-    return config_path
-
-
 def zip_output_files(directory_to_zip: Path, zip_path: Path) -> None:
     """Zips the contents of the specified directory.
 

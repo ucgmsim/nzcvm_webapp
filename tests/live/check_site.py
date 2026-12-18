@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Save what a running NZCVM site serves, and compare it with a later state.
 
-Run it with ``uv run --no-project --with h5py --with numpy``. Every command
-prints one line per difference and exits with 1 if there is any.
+Run it with ``uv run --no-project --with h5py --with numpy``, and ``--with zarr``
+to compare Zarr stores. Every command prints one line per difference and exits
+with 1 if there is any.
 """
 
 import argparse
@@ -18,7 +19,16 @@ from pathlib import Path
 from urllib.parse import urljoin
 
 PAGE = "index.html"
+SETTINGS = "api/settings"
+OUTLINES = "api/outlines"
+# What release 20261219, with the engine before this one, has in their place.
 MODEL_LIST = "model-versions/list"
+# Where a small model is generated, unless the caller says otherwise.
+CHRISTCHURCH = {"origin_lat": -43.53, "origin_lon": 172.63}
+SITES = [
+    {"longitude": 172.63, "latitude": -43.53, "site": "CHCH"},
+    {"longitude": 174.77, "latitude": -41.28, "site": "WGTN"},
+]
 # Mantle's processor may round the last bit of a 32-bit float differently.
 RELATIVE_TOLERANCE = 1e-6
 # Cloudflare refuses Python's default name for itself.
@@ -57,19 +67,25 @@ def fetch(url: str) -> bytes | None:
 
 
 def fetch_site(url: str) -> dict[str, bytes | None]:
-    """Fetch the page, its own files, the model list and the outlines."""
+    """Fetch the page, its own files, and what its backend says about itself."""
     page = fetch(url)
-    models = fetch(urljoin(url, MODEL_LIST))
-    if page is None or models is None:
+    settings = fetch(urljoin(url, SETTINGS))
+    models = None if settings else fetch(urljoin(url, MODEL_LIST))
+    if page is None or (settings is None and models is None):
         sys.exit(f"{url} does not serve the app.")
     parser = LocalFiles()
     parser.feed(page.decode())
-    outlines = [
-        f"geojson/{model['geojson_file']}"
-        for model in json.loads(models)["model_versions"]
-    ]
-    items: dict[str, bytes | None] = {PAGE: page, MODEL_LIST: models}
-    for name in parser.names + outlines:
+    items: dict[str, bytes | None] = {PAGE: page}
+    if settings:
+        items[SETTINGS] = settings
+        others = [OUTLINES]
+    else:
+        items[MODEL_LIST] = models
+        others = [
+            f"geojson/{model['geojson_file']}"
+            for model in json.loads(models)["model_versions"]
+        ]
+    for name in parser.names + others:
         items[name] = fetch(urljoin(url, name))
     return items
 
@@ -118,52 +134,85 @@ def compare(url: str, folder: Path) -> list[str]:
     return differences
 
 
+def model_request(
+    start: dict, purpose: str, output_format: str | None, extent: float, depth: float
+) -> dict:
+    """Build a request from a site's start values, for a small model."""
+    shared = ("basins", "min_vs", "taper", "offshore", "averaging")
+    request = {"purpose": purpose, **{key: start[key] for key in shared}}
+    request |= start[purpose]
+    if purpose == "profiles":
+        request["sites"] = SITES
+    else:
+        request |= CHRISTCHURCH | {
+            "rotation": start["rotation"],
+            "extent_x_km": extent,
+            "extent_y_km": extent,
+            "depth_km": depth,
+        }
+    if output_format:
+        request["format"] = output_format
+    return request
+
+
 def generate_model(
     url: str,
     folder: Path,
-    version: str = "2p09",
+    purpose: str = "general",
+    output_format: str | None = None,
     extent: float = 20,
     depth: float = 10,
     every: float = 2,
 ) -> list[str]:
     """Request a model, a small one unless told otherwise, and extract it."""
-    config = json.loads(Path(__file__).with_name("small_model.json").read_text())
-    config["MODEL_VERSION"] = version.replace("p", ".", 1)
-    config |= {"EXTENT_X": extent, "EXTENT_Y": extent, "EXTENT_ZMAX": depth}
-    runs = urljoin(url, "run-nzcvm")
+    settings = fetch(urljoin(url, SETTINGS))
+    if settings is None:
+        return [f"{url} has no {SETTINGS}: it does not run the nzcvm engine."]
+    start = json.loads(settings)["start"]
+    request = model_request(start, purpose, output_format, extent, depth)
+    kind = f"{purpose} ({request['format']})"
+    runs = urljoin(url, "api/runs")
     began = time.monotonic()
     try:
-        status, body = send(f"{runs}/start", config)
+        _, body = send(runs, request)
     except urllib.error.HTTPError as error:
-        if error.code != 404:
-            raise
-        # Release 20261218 answers the request itself with the zip.
-        status, body = send(runs, config)
-    if status == 202:
-        run = f"{runs}/{json.loads(body)['id']}"
-        state = wait_for_run(run, every)
-        if state != "done":
-            return [f"{version}: the run is {state}"]
-        body = fetch(f"{run}/download") or b""
-    folder.mkdir(parents=True)
-    # Release 20261218 made its zips with LZMA, which unzip cannot read.
+        try:
+            sentence = json.loads(error.read())["error"]
+        except (ValueError, KeyError):
+            sentence = error.reason
+        return [f"{kind}: the run was not started (status {error.code}): {sentence}"]
+    run = f"{runs}/{json.loads(body)['id']}"
+    state = wait_for_run(run, every)
+    if state != "done":
+        return [f"{kind}: the run is {state}"]
+    generated = time.monotonic() - began
+    body = fetch(f"{run}/download") or b""
     with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        outside = [
+            name
+            for name in archive.namelist()
+            if name.startswith("/") or ".." in Path(name).parts
+        ]
+        if outside:
+            return [f"{kind}: the zip names files outside its folder: {outside}"]
+        folder.mkdir(parents=True)
         archive.extractall(folder)
-        print(
-            f"{version}: {', '.join(archive.namelist())} in {folder},"
-            f" {len(body) / 1e6:.1f} MB after {time.monotonic() - began:.0f} s"
-        )
+        names = archive.namelist()
+    print(
+        f"{kind}: {len(names)} files in {folder}, {len(body) / 1e6:.1f} MB,"
+        f" generated in {generated:.0f} s, here after {time.monotonic() - began:.0f} s"
+    )
     return []
 
 
-def send(url: str, config: dict) -> tuple[int, bytes]:
-    """Post a configuration, and return the answer's status and body."""
-    request = urllib.request.Request(
+def send(url: str, request: dict) -> tuple[int, bytes]:
+    """Post a request, and return the answer's status and body."""
+    posted = urllib.request.Request(
         url,
-        data=json.dumps(config).encode(),
+        data=json.dumps(request).encode(),
         headers={**HEADERS, "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=600) as response:
+    with urllib.request.urlopen(posted, timeout=600) as response:
         return response.status, response.read()
 
 
@@ -182,17 +231,33 @@ def wait_for_run(run: str, every: float) -> str:
 
 
 def read_model(folder: Path) -> dict:
-    """Read every dataset of the model in a folder."""
+    """Read every dataset of the model in a folder, whatever its format."""
     import h5py
+    import numpy as np
 
     datasets = {}
+    # NetCDF and sfile outputs, and the old engine's velocity_model.h5.
+    for file in sorted([*folder.glob("*.h5"), *folder.glob("*.sfile")]):
 
-    def read(name: str, item: h5py.Group | h5py.Dataset) -> None:
-        if isinstance(item, h5py.Dataset):
-            datasets[name] = item[()]
+        def read(name: str, item: h5py.Group | h5py.Dataset) -> None:
+            if isinstance(item, h5py.Dataset):
+                datasets[name] = item[()]
 
-    with h5py.File(folder / "velocity_model.h5") as model:
-        model.visititems(read)
+        with h5py.File(file) as model:
+            model.visititems(read)
+    for file in sorted(folder.glob("emod3d/*3dfile.?")):
+        datasets[f"emod3d/{file.name}"] = np.fromfile(file, dtype="f4")
+    for file in sorted(folder.glob("*.csv")):
+        datasets[file.name] = np.array(file.read_text().splitlines())
+    for store in sorted(folder.glob("*.zarr")):
+        import zarr
+
+        for name, array in zarr.open_group(store, mode="r").arrays():
+            datasets[f"{store.name}/{name}"] = array[...]
+        for path, group in zarr.open_group(store, mode="r").groups():
+            for sub, inner in group.groups():
+                for name, array in inner.arrays():
+                    datasets[f"{store.name}/{path}/{sub}/{name}"] = array[...]
     return datasets
 
 
@@ -201,7 +266,11 @@ def compare_models(one: Path, two: Path) -> list[str]:
     import numpy as np
 
     first, second = read_model(one), read_model(two)
-    differences = []
+    differences = [
+        f"{folder}: no model"
+        for folder, read in ((one, first), (two, second))
+        if not read
+    ]
     identical = True
     for name in sorted(first.keys() | second.keys()):
         if name not in first or name not in second:
@@ -211,9 +280,13 @@ def compare_models(one: Path, two: Path) -> list[str]:
         if a.shape != b.shape or a.dtype != b.dtype:
             differences.append(f"{name}: {a.dtype}{a.shape}, not {b.dtype}{b.shape}")
             continue
-        if np.array_equal(a, b, equal_nan=True):
+        numbers = np.issubdtype(a.dtype, np.number)
+        if np.array_equal(a, b, equal_nan=numbers):
             continue
         identical = False
+        if not numbers:
+            differences.append(f"{name}: {np.count_nonzero(a != b)} lines differ")
+            continue
         tolerance = RELATIVE_TOLERANCE if np.issubdtype(a.dtype, np.floating) else 0
         close = np.isclose(a, b, rtol=tolerance, atol=0, equal_nan=True)
         if not close.all():
@@ -238,13 +311,15 @@ def main() -> None:
         command.add_argument("folder", type=Path)
         command.set_defaults(run=lambda a, f=function: f(a.url, a.folder))
         if name == "model":
-            command.add_argument("--version", default="2p09")
+            purposes = ("general", "emod3d", "sw4", "profiles")
+            command.add_argument("--purpose", default="general", choices=purposes)
+            command.add_argument("--format", help="if not the purpose's first")
             command.add_argument("--extent", type=float, default=20, help="km")
             command.add_argument("--depth", type=float, default=10, help="km")
             command.add_argument("--every", type=float, default=2, help="seconds")
             command.set_defaults(
                 run=lambda a: generate_model(
-                    a.url, a.folder, a.version, a.extent, a.depth, a.every
+                    a.url, a.folder, a.purpose, a.format, a.extent, a.depth, a.every
                 )
             )
     command = commands.add_parser("compare-models", help=compare_models.__doc__)

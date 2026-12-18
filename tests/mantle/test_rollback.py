@@ -3,7 +3,15 @@
 from collections.abc import Callable
 
 import pytest
-from conftest import NEW_UNIT, PREVIOUS, PREVIOUS_ID, PREVIOUS_UNIT, SERVICE, Mantle
+from conftest import (
+    MARKER,
+    NEW_UNIT,
+    PREVIOUS,
+    PREVIOUS_ID,
+    PREVIOUS_UNIT,
+    SERVICE,
+    Mantle,
+)
 
 
 def rollback(mantle: Mantle):
@@ -99,7 +107,7 @@ def lose_images(mantle: Mantle) -> None:
 
 def lose_data(mantle: Mantle) -> None:
     name = PREVIOUS["NZCVM_WEBAPP_DATA_NAME"]
-    (mantle.app / "data" / name / "nzcvm_registry.yaml").unlink()
+    (mantle.app / "data" / name / MARKER).unlink()
 
 
 def lose_release(mantle: Mantle) -> None:
@@ -107,7 +115,7 @@ def lose_release(mantle: Mantle) -> None:
 
 
 def install_later_release(mantle: Mantle) -> None:
-    later = NEW_UNIT.replace("/releases/20261219/", "/releases/20270101/")
+    later = NEW_UNIT.replace("/releases/20261220/", "/releases/20270101/")
     mantle.unit.write_text(later)
 
 
@@ -140,3 +148,44 @@ def test_rollback_reports_a_site_that_does_not_answer(mantle: Mantle):
     result = rollback(mantle)
     assert result.returncode == 1
     assert "does not answer" in result.stderr
+
+
+def curl_calls(mantle: Mantle) -> list[str]:
+    return [call[-1] for call in mantle.calls if call[0] == "curl"]
+
+
+def test_rollback_to_release_2_looks_for_its_marker_and_address(mantle: Mantle):
+    """Release 2's folder does not say what its marker file and address are."""
+    assert "NZCVM_WEBAPP_DATA_MARKER" not in PREVIOUS
+    assert "NZCVM_WEBAPP_CHECK_PATH" not in PREVIOUS
+    mantle.switch_to_release()
+    result = rollback(mantle)
+    assert result.returncode == 0, result.stderr
+    assert curl_calls(mantle) == ["http://127.0.0.1:8888/model-versions/list"]
+
+
+def test_rollback_to_a_release_with_its_own_settings_uses_them(mantle: Mantle):
+    """As a later release will return to this one."""
+    mantle.switch_to_release()
+    env = mantle.previous / "deployment.env"
+    env.write_text(
+        env.read_text()
+        + "NZCVM_WEBAPP_DATA_MARKER=resources/dem.zarr/zarr.json\n"
+        + "NZCVM_WEBAPP_CHECK_PATH=api/settings\n"
+        + "NZCVM_WEBAPP_ENGINE_VERSION=2026.12.6\nNZCVM_WEBAPP_DATA_TAG=v2026.12.6\n"
+    )
+    data = mantle.app / "data" / PREVIOUS["NZCVM_WEBAPP_DATA_NAME"]
+    # Its old marker file alone is not enough any more.
+    result = rollback(mantle)
+    assert result.returncode == 1
+    assert "resources/dem.zarr/zarr.json" in result.stderr or str(data) in result.stderr
+    assert mantle.calls_that_change_anything == []
+    (data / "resources/dem.zarr").mkdir(parents=True)
+    (data / "resources/dem.zarr/zarr.json").write_text("{}\n")
+    containers = mantle.state["containers"]
+    result = rollback(mantle)
+    # The previous release's containers answer api/settings only if they have an
+    # engine, which the stand-in takes from the environment of their start.
+    assert "api/settings" in " ".join(curl_calls(mantle))
+    assert "model-versions/list" not in " ".join(curl_calls(mantle))
+    assert containers.keys() == mantle.state["containers"].keys()

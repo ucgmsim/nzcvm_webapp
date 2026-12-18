@@ -195,7 +195,7 @@ systemctl is-active --quiet nzcvm_webapp.service || refuse "nzcvm_webapp.service
     || refuse "nzcvm_webapp_backend is not running the pinned image."
 [[ $(inspect '{{.Image}} {{.State.Status}} {{.State.Health.Status}}' nzcvm_webapp_frontend) == "$NZCVM_WEBAPP_FRONTEND_IMAGE_ID running healthy" ]] \
     || refuse "nzcvm_webapp_frontend is not running the pinned image, or is not healthy."
-curl --fail --silent --show-error --output /dev/null --max-time 20 http://127.0.0.1:8888/model-versions/list \
+curl --fail --silent --show-error --output /dev/null --max-time 20 "http://127.0.0.1:8888/$NZCVM_WEBAPP_CHECK_PATH" \
     || refuse "The new site does not answer on port 8888."
 install_switching=0
 

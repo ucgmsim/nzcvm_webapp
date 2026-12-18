@@ -1,15 +1,19 @@
 # Runs the app on your own computer, from this folder's code:
 #
-#   NZCVM_DATA_DIR=~/nzcvm_data docker compose up --build
+#   NZCVM_DATA_ROOT=~/nzcvm-test-data docker compose up --build
 #
-# Do not use it on Mantle. deploy/mantle/README.md describes the releases there.
+# The readme says how to make that data folder. Do not use this file on Mantle:
+# deploy/mantle/README.md describes the releases there.
 services:
   nzcvm_webapp_backend:
     build:
       context: .
       dockerfile: nzcvm_webapp/nzcvm_webapp_backend/Dockerfile
+    environment:
+      # The release of ucgmsim/nzcvm that the data folder holds, for the page.
+      NZCVM_DATA_TAG: ${NZCVM_DATA_TAG:-a local copy}
     volumes:
-      - ${NZCVM_DATA_DIR:?Set it to a copy of nzcvm_data}:/app/nzcvm_data:ro
+      - ${NZCVM_DATA_ROOT:?Set it to a folder with the engine's models and resources}:/nzcvm:ro
 
   nzcvm_webapp_frontend:
     build:

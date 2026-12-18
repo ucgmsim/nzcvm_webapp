@@ -1,9 +1,15 @@
 """Check the copies of the data and of the release that go to Mantle."""
 
+import functools
 import gzip
+import hashlib
+import http.server
 import os
 import shutil
+import stat
 import subprocess
+import threading
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -19,98 +25,162 @@ BUNDLE_FILES = {
     "nzcvm_webapp.service",
     "rollback-public.sh",
 }
-OLD_CONTENT = "tomography: [old]\n"
+TAG = "v2026.12.6"
 
 
-def git(repository: Path, *args: str) -> str:
-    identity = ["-c", "user.name=Test", "-c", "user.email=test@example.org"]
-    return subprocess.run(
-        ["git", "-C", str(repository), *identity, *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+class Releases:
+    """A folder served as the releases of ucgmsim/nzcvm are, with one release."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder / TAG
+        self.folder.mkdir(parents=True)
+        self.put(
+            "models",
+            {"models/ep2020.zarr/zarr.json": "{}", "models/Basin.zarr/x/c/0": "mesh"},
+        )
+        self.put(
+            "resources",
+            {
+                "resources/dem.zarr/zarr.json": "{}",
+                "resources/coastline.wkb.gz": "coast",
+            },
+        )
+        handler = functools.partial(QuietHandler, directory=str(folder))
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = threading.Thread(target=self.server.serve_forever)
+        self.thread.start()
+
+    def put(self, kind: str, files: dict[str, str]) -> None:
+        """Publish a zip of these files, and its checksum."""
+        archive = self.folder / f"{kind}-{TAG}.zip"
+        with zipfile.ZipFile(archive, "w") as opened:
+            for name, content in files.items():
+                opened.writestr(name, content)
+        checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
+        archive.with_name(f"{archive.name}.sha256").write_text(
+            f"{checksum}  {archive.name}\n"
+        )
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.thread.join()
+        self.server.server_close()
 
 
-def commit(repository: Path, files: dict[str, str]) -> str:
-    for name, content in files.items():
-        (repository / name).write_text(content)
-    git(repository, "add", "--all")
-    git(repository, "commit", "--quiet", "-m", "change")
-    return git(repository, "rev-parse", "HEAD")
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args: object) -> None:
+        pass
 
 
 @pytest.fixture
-def repository(tmp_path: Path) -> Path:
-    """A data repository whose branch tip is newer than the commit we want."""
-    folder = tmp_path / "upstream"
-    folder.mkdir()
-    git(folder, "init", "--quiet", "--initial-branch=main")
-    return folder
+def releases(tmp_path: Path):
+    serving = Releases(tmp_path / "upstream")
+    yield serving
+    serving.close()
 
 
-def fetch(repository: Path, *args: str) -> subprocess.CompletedProcess:
+def fetch(releases: Releases, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["bash", str(DEPLOY / "fetch-data.sh"), *args],
         check=False,
-        env={**os.environ, "NZCVM_DATA_URL": str(repository)},
+        env={**os.environ, "NZCVM_RELEASES_URL": releases.url},
         capture_output=True,
         text=True,
         timeout=60,
     )
 
 
-def test_fetch_checks_out_the_commit_without_git(repository: Path, tmp_path: Path):
-    old = commit(repository, {"nzcvm_registry.yaml": OLD_CONTENT})
-    commit(repository, {"nzcvm_registry.yaml": "tomography: [new]\n"})
+def files_in(folder: Path) -> list[str]:
+    return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file())
+
+
+def test_fetch_unpacks_checked_zips(releases: Releases, tmp_path: Path):
     dest = tmp_path / "data"
-    result = fetch(repository, old, str(dest))
+    result = fetch(releases, TAG, str(dest))
     assert result.returncode == 0, result.stderr
-    assert (dest / "nzcvm_registry.yaml").read_text() == OLD_CONTENT
-    assert not (dest / ".git").exists()
+    assert files_in(dest) == [
+        "models/Basin.zarr/x/c/0",
+        "models/ep2020.zarr/zarr.json",
+        "resources/coastline.wkb.gz",
+        "resources/dem.zarr/zarr.json",
+    ]
+    assert "4 files" in result.stdout and TAG in result.stdout
+    assert [p.name for p in tmp_path.iterdir() if "partial" in p.name] == []
 
 
-def test_fetch_refuses_an_existing_destination(repository: Path, tmp_path: Path):
-    old = commit(repository, {"nzcvm_registry.yaml": OLD_CONTENT})
+def test_fetch_refuses_a_zip_that_does_not_match_its_checksum(
+    releases: Releases, tmp_path: Path
+):
+    archive = releases.folder / f"resources-{TAG}.zip"
+    archive.write_bytes(archive.read_bytes() + b"more")
     dest = tmp_path / "data"
-    dest.mkdir()
-    (dest / "mine.txt").write_text("keep")
-    result = fetch(repository, old, str(dest))
+    result = fetch(releases, TAG, str(dest))
     assert result.returncode != 0
-    assert str(dest) in result.stderr
-    assert [p.name for p in dest.iterdir()] == ["mine.txt"]
-
-
-def test_fetch_failure_leaves_no_destination(repository: Path, tmp_path: Path):
-    commit(repository, {"nzcvm_registry.yaml": OLD_CONTENT})
-    dest = tmp_path / "data"
-    result = fetch(repository, "0" * 40, str(dest))
-    assert result.returncode != 0
-    assert "0" * 40 in result.stderr
+    assert f"resources-{TAG}.zip" in result.stderr + result.stdout
     assert sorted(p.name for p in tmp_path.iterdir()) == ["upstream"]
 
 
-@pytest.mark.parametrize("reference", ["main", "f8fc1c9"])
-def test_fetch_needs_a_full_commit(repository: Path, tmp_path: Path, reference: str):
-    commit(repository, {"nzcvm_registry.yaml": OLD_CONTENT})
-    result = fetch(repository, reference, str(tmp_path / "data"))
-    assert result.returncode == 2
-    assert "Usage" in result.stderr
+@pytest.mark.parametrize(
+    "name",
+    ["../outside.txt", "/tmp/outside.txt", "other/file", "models/../../outside.txt"],
+)
+def test_fetch_refuses_a_file_that_would_land_outside(
+    releases: Releases, tmp_path: Path, name: str
+):
+    releases.put("models", {"models/ep2020.zarr/zarr.json": "{}", name: "x"})
+    dest = tmp_path / "data"
+    result = fetch(releases, TAG, str(dest))
+    assert result.returncode != 0
+    assert "models" in result.stderr
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["upstream"]
+    assert not (tmp_path / "outside.txt").exists()
+    assert not Path("/tmp/outside.txt").exists()
 
 
-def test_fetch_refuses_unresolved_lfs_pointers(repository: Path, tmp_path: Path):
-    pointer = (
-        "version https://git-lfs.github.com/spec/v1\n"
-        f"oid sha256:{'a' * 64}\nsize 123456\n"
-    )
-    broken = commit(
-        repository, {"nzcvm_registry.yaml": OLD_CONTENT, "ep2020.h5": pointer}
+def test_fetch_refuses_a_link_in_a_zip(releases: Releases, tmp_path: Path):
+    archive = releases.folder / f"models-{TAG}.zip"
+    with zipfile.ZipFile(archive, "w") as opened:
+        opened.writestr("models/ep2020.zarr/zarr.json", "{}")
+        link = zipfile.ZipInfo("models/link")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        opened.writestr(link, "/etc/passwd")
+    checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
+    archive.with_name(f"{archive.name}.sha256").write_text(
+        f"{checksum}  {archive.name}\n"
     )
     dest = tmp_path / "data"
-    result = fetch(repository, broken, str(dest))
+    result = fetch(releases, TAG, str(dest))
     assert result.returncode != 0
-    assert "ep2020.h5" in result.stderr
+    assert "link" in result.stderr
     assert not dest.exists()
+
+
+def test_fetch_refuses_an_existing_destination(releases: Releases, tmp_path: Path):
+    dest = tmp_path / "data"
+    dest.mkdir()
+    (dest / "keep.txt").write_text("mine")
+    result = fetch(releases, TAG, str(dest))
+    assert result.returncode != 0
+    assert "already exists" in result.stderr
+    assert files_in(dest) == ["keep.txt"]
+
+
+def test_fetch_failure_leaves_no_destination(releases: Releases, tmp_path: Path):
+    (releases.folder / f"resources-{TAG}.zip").unlink()
+    dest = tmp_path / "data"
+    result = fetch(releases, TAG, str(dest))
+    assert result.returncode != 0
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["upstream"]
+
+
+@pytest.mark.parametrize(
+    "tag", ["main", "2026.12.6", "v2026.12", "vm-data-tip", "v1.2.3/../x", ""]
+)
+def test_fetch_needs_a_release_tag(releases: Releases, tmp_path: Path, tag: str):
+    result = fetch(releases, tag, str(tmp_path / "data"))
+    assert result.returncode == 2
+    assert "Usage" in result.stderr
 
 
 @pytest.fixture
@@ -119,7 +189,7 @@ def source(tmp_path: Path) -> Path:
     folder = tmp_path / "source"
     shutil.copytree(DEPLOY, folder)
     (folder / f"releases/{RELEASE_ID}/data.sha256").write_text(
-        f"{'b' * 64}  ./nzcvm_registry.yaml\n"
+        f"{'b' * 64}  ./resources/dem.zarr/zarr.json\n"
     )
     return folder
 

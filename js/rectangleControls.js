@@ -106,9 +106,14 @@ const initialBounds = calculateBoundsFromOriginAndExtents(
     initialExtentY
 );
 
+// The rectangle is what a user drags, turns and resizes. The outline of the
+// model that the engine will make is drawn over it, once the server has
+// answered (see drawFootprint in formHandler.js).
 const rectangle = new RotatableRectangle(initialBounds, {
+    className: "model-rectangle",
     color: "#ff7800",
-    weight: 2,
+    weight: 1,
+    dashArray: "4 4",
     fillOpacity: 0.2
 }).addTo(map);
 
@@ -240,6 +245,7 @@ function updateRotationHandlePosition() {
 
     // Create connecting line from top center of rectangle to handle
     rotationLine = L.polyline([rotatedTopCenter, handleLatLng], {
+        className: 'rotation-line',
         color: '#ff7800',
         weight: 1.5,
         opacity: 0.7,

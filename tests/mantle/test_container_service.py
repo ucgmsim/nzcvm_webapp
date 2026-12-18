@@ -43,12 +43,13 @@ def test_prepare_fails_when_an_image_is_missing(mantle: Mantle, missing: str):
     assert missing in result.stderr
 
 
-def test_prepare_fails_when_data_registry_is_unreadable(mantle: Mantle):
+def test_prepare_needs_the_releases_marker_file(mantle: Mantle):
     mantle.install_release()
-    (mantle.data / "nzcvm_registry.yaml").unlink()
+    (mantle.data / "resources/dem.zarr/zarr.json").unlink()
     result = service(mantle, "prepare")
     assert result.returncode == 1
-    assert "nzcvm_registry.yaml" in result.stderr
+    assert "resources/dem.zarr/zarr.json" in result.stderr
+    assert compose_calls(mantle, "down") == []
 
 
 def test_prepare_removes_what_this_service_left_behind(mantle: Mantle):
@@ -181,7 +182,54 @@ def test_trial_uses_its_own_names_project_and_port(mantle: Mantle):
     assert mantle.state["containers"] == before
 
 
-@pytest.mark.parametrize("fault", ["trial_unhealthy", "wrong_model_list"])
+def curl_calls(mantle: Mantle) -> list[str]:
+    return [call[-1] for call in mantle.calls if call[0] == "curl"]
+
+
+def test_trial_asks_the_releases_check_address(mantle: Mantle):
+    mantle.install_release()
+    mantle.update(containers=mantle.live)
+    result = service(mantle, "trial")
+    assert result.returncode == 0, result.stderr
+    assert curl_calls(mantle) == ["http://127.0.0.1:18888/api/settings"]
+    assert "2026.12.6" in result.stdout and "v2026.12.6" in result.stdout
+
+
+def test_trial_refuses_another_engine_version(mantle: Mantle):
+    mantle.install_release()
+    mantle.update(faults=["wrong_engine"], containers=mantle.live)
+    result = service(mantle, "trial")
+    assert result.returncode == 1
+    assert (
+        "2026.1.1" in result.stderr
+        and NEW["NZCVM_WEBAPP_ENGINE_VERSION"] in result.stderr
+    )
+
+
+def test_trial_refuses_another_data_tag(mantle: Mantle):
+    mantle.install_release()
+    mantle.update(faults=["wrong_data_tag"], containers=mantle.live)
+    result = service(mantle, "trial")
+    assert result.returncode == 1
+    assert (
+        "v2026.1.1" in result.stderr and NEW["NZCVM_WEBAPP_DATA_TAG"] in result.stderr
+    )
+
+
+def test_backend_gets_the_data_tag_and_the_data_folder(mantle: Mantle):
+    mantle.install_release()
+    assert service(mantle, "run").returncode == 0
+    (up,) = compose_calls(mantle, "up")
+    assert up.env["NZCVM_WEBAPP_DATA_TAG"] == "v2026.12.6"
+    assert up.env["NZCVM_WEBAPP_DATA_DIR"] == str(mantle.data)
+    compose = (mantle.release / "compose.yml").read_text()
+    assert "target: /nzcvm\n" in compose
+    assert "NZCVM_DATA_TAG: ${NZCVM_WEBAPP_DATA_TAG:?}" in compose
+    assert "http://127.0.0.1/api/settings" in compose
+    assert "model-versions" not in compose and "nzcvm_data" not in compose
+
+
+@pytest.mark.parametrize("fault", ["trial_unhealthy", "wrong_engine", "wrong_data_tag"])
 def test_failed_trial_removes_its_containers(mantle: Mantle, fault: str):
     mantle.install_release()
     mantle.update(faults=[fault], containers=mantle.live)

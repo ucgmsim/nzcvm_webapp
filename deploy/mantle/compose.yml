@@ -9,10 +9,12 @@ services:
       org.quakecore.nzcvm-webapp.service: nzcvm_webapp.service
     environment:
       NZCVM_SCRATCH_DIR: /scratch
+      # The release of ucgmsim/nzcvm that the data folder holds.
+      NZCVM_DATA_TAG: ${NZCVM_WEBAPP_DATA_TAG:?}
     volumes:
       - type: bind
         source: ${NZCVM_WEBAPP_DATA_DIR:?}
-        target: /app/nzcvm_data
+        target: /nzcvm
         read_only: true
         bind:
           create_host_path: false
@@ -36,7 +38,7 @@ services:
     ports: ["${NZCVM_WEBAPP_PUBLISH:-8888}:80"]
     depends_on: [nzcvm_webapp_backend]
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/model-versions/list"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/settings"]
       interval: 60s
       timeout: 10s
       retries: 3

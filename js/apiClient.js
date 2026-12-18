@@ -3,121 +3,54 @@
 // Global variable to hold the timer interval ID
 let countdownIntervalId = null;
 
-function getSelectedModelVersion() {
-    const dropdown = document.getElementById('model-version');
-    if (!dropdown || dropdown.selectedIndex < 0) {
-        return null;
-    }
-
-    const selectedOption = dropdown.options[dropdown.selectedIndex];
-    const versionFromDataset = selectedOption?.dataset?.modelVersion;
-    if (versionFromDataset) {
-        return versionFromDataset;
-    }
-
-    const versionFromValue = selectedOption?.value;
-    if (versionFromValue) {
-        const match = versionFromValue.match(/(\d+)p(\d+)(_[^.]*)?_basins\.geojson(?:\.gz)?$/);
-        if (match) {
-            const descriptor = match[3] || '';
-            return `${match[1]}.${match[2]}${descriptor}`;
-        }
-    }
-
-    const versionText = selectedOption?.textContent?.trim();
-
-    return versionText || null;
-}
-
-// Function to collect all configuration data from the form for config file download
-function getConfigurationDataForFile() {
-    const modelVersion = getSelectedModelVersion();
-
-    return {
-        'CALL_TYPE': 'GENERATE_VELOCITY_MOD',
-        ...(modelVersion ? { 'MODEL_VERSION': modelVersion } : {}),
-        'ORIGIN_LAT': parseFloat(document.getElementById('origin-lat').value),
-        'ORIGIN_LON': parseFloat(document.getElementById('origin-lon').value),
-        'EXTENT_X': parseFloat(document.getElementById('extent-x').value),
-        'EXTENT_Y': parseFloat(document.getElementById('extent-y').value),
-        'EXTENT_ZMAX': parseFloat(document.getElementById('extent-zmax').value),
-        'EXTENT_ZMIN': parseFloat(document.getElementById('extent-zmin').value),
-        'ORIGIN_ROT': parseFloat(document.getElementById('rotation').value),
-        'EXTENT_Z_SPACING': parseFloat(document.getElementById('z-spacing').value),
-        'EXTENT_LATLON_SPACING': parseFloat(document.getElementById('xy-spacing').value),
-        'MIN_VS': parseFloat(document.getElementById('min-vs').value),
-        'TOPO_TYPE': document.getElementById('topo-type').value,
-        'OUTPUT_DIR': document.getElementById('output-dir').value  // Use form value for config file download
-    };
+// The configuration of the form's model, as the server wrote it. It is what the
+// engine will run, with paths that work in a folder which holds a release's data.
+function currentConfig() {
+    return window.lastPreview ? window.lastPreview.config : null;
 }
 
 // Function to download the configuration file
 function downloadConfigFile() {
-    const configData = getConfigurationDataForFile();
-
-    // Create configuration file content string
-    const config = Object.entries(configData)
-        .map(([key, value]) => `${key}=${value}`)
-        .join('\n');
-
-    // Create a blob and trigger download
-    const blob = new Blob([config], { type: 'text/plain' });
+    const config = currentConfig();
+    if (config === null) {
+        return;
+    }
+    const blob = new Blob([config], { type: 'application/toml' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'nzcvm_config.txt'; // Filename for the download
+    a.download = 'nzcvm.toml'; // The name that the config has in a model's zip
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 }
 
+// Function to show a result on the copy button for a moment
+function flashCopyButton(text, colour, milliseconds) {
+    const copyBtn = document.getElementById('copyBtn');
+    const originalText = copyBtn.dataset.text ?? copyBtn.textContent;
+    copyBtn.dataset.text = originalText;
+    copyBtn.textContent = text;
+    copyBtn.style.backgroundColor = colour;
+    setTimeout(() => {
+        copyBtn.textContent = originalText;
+        copyBtn.style.backgroundColor = '';
+    }, milliseconds);
+}
+
 // Function to copy the configuration file content to clipboard
 async function copyConfigToClipboard() {
+    const config = currentConfig();
+    if (config === null) {
+        return;
+    }
     try {
-        const configData = getConfigurationDataForFile();
-
-        // Create configuration file content string
-        const config = Object.entries(configData)
-            .map(([key, value]) => `${key}=${value}`)
-            .join('\n');
-
-        // Use the modern Clipboard API
         await navigator.clipboard.writeText(config);
-
-        // Show temporary success feedback
-        const copyBtn = document.getElementById('copyBtn');
-        const originalText = copyBtn.textContent;
-        copyBtn.textContent = 'Copied!';
-        copyBtn.style.backgroundColor = '#28a745';
-
-        // Reset button text and color after 2 seconds
-        setTimeout(() => {
-            copyBtn.textContent = originalText;
-            copyBtn.style.backgroundColor = '';
-        }, 2000);
-
+        flashCopyButton('Copied!', '#28a745', 2000);
     } catch (err) {
         console.error('Failed to copy to clipboard:', err);
-
-        // Fallback: Show alert with the content
-        const configData = getConfigurationDataForFile();
-        const config = Object.entries(configData)
-            .map(([key, value]) => `${key}=${value}`)
-            .join('\n');
-
-        // Show temporary error feedback
-        const copyBtn = document.getElementById('copyBtn');
-        const originalText = copyBtn.textContent;
-        copyBtn.textContent = 'Copy failed - check console';
-        copyBtn.style.backgroundColor = '#dc3545';
-
-        // Reset button text and color after 3 seconds
-        setTimeout(() => {
-            copyBtn.textContent = originalText;
-            copyBtn.style.backgroundColor = '';
-        }, 3000);
-
+        flashCopyButton('Copy failed - check console', '#dc3545', 3000);
         // As a fallback, show the config in an alert for manual copy
         alert('Failed to copy automatically. Here is the configuration:\n\n' + config);
     }
@@ -140,7 +73,7 @@ const GIVE_UP_MS = window.NZCVM_GIVE_UP_MS ?? 60000;
 async function checkRun(runId) {
     let response;
     try {
-        response = await fetch(`run-nzcvm/${runId}`, {
+        response = await fetch(`api/runs/${runId}`, {
             cache: 'no-store',
             signal: AbortSignal.timeout(30000)
         });
@@ -191,6 +124,28 @@ async function waitForRun(runId, onState) {
     }
 }
 
+// Function to turn the server's answer to a request that it did not start into an
+// error. The server answers with a sentence for the user: 400 if the request is
+// refused, with the field that the sentence is about; 503 if the site is busy;
+// 410 if this page is from an earlier release.
+async function startError(response) {
+    let answer = null;
+    try {
+        answer = await response.json();
+    } catch (notJson) {
+        // A proxy's own error page, for example
+    }
+    if (!answer || typeof answer.error !== 'string') {
+        return new Error(`The server could not start your model (status ${response.status}). Please try again in a few minutes.`);
+    }
+    if (response.status === 400 && answer.field) {
+        showFieldError(answer.field, answer.error);
+    }
+    const error = new Error(answer.error);
+    error.fromServer = true;
+    return error;
+}
+
 // Function to trigger the backend model generation and download results
 async function generateModelAndDownload() {
     // Clear any existing timer interval
@@ -202,45 +157,17 @@ async function generateModelAndDownload() {
     const statusMessage = document.getElementById('status-message');
     statusMessage.className = 'status-orange'; // Set initial color
 
-    // --- Calculate estimated runtime ---
-    let estimatedSeconds = 0;
-    try {
-        // Read values needed for calculation (ensure they exist and are valid)
-        const extentX = parseFloat(document.getElementById('extent-x').value);
-        const extentY = parseFloat(document.getElementById('extent-y').value);
-        const extentLatlonSpacing = parseFloat(document.getElementById('xy-spacing').value); // Renamed from extentLatLonSpacing for consistency
-        const extentZmax = parseFloat(document.getElementById('extent-zmax').value);
-        const extentZmin = parseFloat(document.getElementById('extent-zmin').value);
-        const extentZSpacing = parseFloat(document.getElementById('z-spacing').value);
-        const originLat = parseFloat(document.getElementById('origin-lat').value);
-
-        // Check if calculateGridPoints and calculateApproxRunTime are available
-        if (typeof calculateGridPoints === 'function' && typeof calculateApproxRunTime === 'function') {
-            const gridData = calculateGridPoints(extentX, extentY, extentLatlonSpacing, extentZmax, extentZmin, extentZSpacing, originLat);
-            estimatedSeconds = calculateApproxRunTime(gridData.totalGridPoints);
-        } else {
-            console.warn("Calculation functions not found. Skipping timer estimation.");
-            estimatedSeconds = 0; // Default or skip timer
-        }
-    } catch (calcError) {
-        console.error("Error calculating runtime:", calcError);
-        estimatedSeconds = 0; // Default or skip timer on calculation error
+    // The request and the estimate of its run time are those of the last preview,
+    // which is what the form shows.
+    if (!window.lastPreview) {
+        return;
     }
-
-    // --- Check if estimated runtime exceeds the limit ---
-    if (estimatedSeconds >= 3600) {
-        statusMessage.innerHTML = 'This website can only generate models that require less than 1 hour. Please reduce the number of points in your grid until the run time is less than 1 hour, or <a href="#" id="download-config-link-for-large-model">download the configuration file</a> and generate the model on your computer.';
-        statusMessage.className = 'status-red';
-        // Add event listener for the new download link
-        const downloadLink = document.getElementById('download-config-link-for-large-model');
-        if (downloadLink) {
-            downloadLink.addEventListener('click', (e) => {
-                e.preventDefault(); // Prevent default link behavior
-                downloadConfigFile(); // Call the existing download function
-            });
-        }
-        return; // Stop further execution
-    }
+    const formData = window.lastPreviewRequest;
+    const estimatedSeconds = window.lastPreview.seconds;
+    statusMessage.dataset.about = 'run';
+    // Until this run has ended, the button starts no other one.
+    window.runUnderWay = true;
+    document.getElementById('generateBtn').disabled = true;
 
     const estimatedTotal = Math.max(0, Math.round(estimatedSeconds)); // Ensure non-negative integer
     let expectedEnd = null; // Set when the server starts generating the model
@@ -284,28 +211,8 @@ async function generateModelAndDownload() {
     };
     statusMessage.textContent = 'Sending your request...';
 
-    // Collect form data for the API request
-    const modelVersion = getSelectedModelVersion();
-
-    const formData = {
-        CALL_TYPE: 'GENERATE_VELOCITY_MOD',
-        ...(modelVersion ? { MODEL_VERSION: modelVersion } : {}),
-        ORIGIN_LAT: parseFloat(document.getElementById('origin-lat').value),
-        ORIGIN_LON: parseFloat(document.getElementById('origin-lon').value),
-        ORIGIN_ROT: parseFloat(document.getElementById('rotation').value),
-        EXTENT_X: parseFloat(document.getElementById('extent-x').value),
-        EXTENT_Y: parseFloat(document.getElementById('extent-y').value),
-        EXTENT_ZMAX: parseFloat(document.getElementById('extent-zmax').value),
-        EXTENT_ZMIN: parseFloat(document.getElementById('extent-zmin').value),
-        EXTENT_Z_SPACING: parseFloat(document.getElementById('z-spacing').value),
-        EXTENT_LATLON_SPACING: parseFloat(document.getElementById('xy-spacing').value),
-        MIN_VS: parseFloat(document.getElementById('min-vs').value),
-        TOPO_TYPE: document.getElementById('topo-type').value
-    };
-
-
     try {
-        const response = await fetch('run-nzcvm/start', { // Relative path since we're served from /nzcvm_webapp/
+        const response = await fetch('api/runs', { // Relative path since we're served from /nzcvm_webapp/
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -313,9 +220,7 @@ async function generateModelAndDownload() {
             body: JSON.stringify(formData),
         });
         if (!response.ok) {
-            // Try to get error message from response body
-            const errorText = await response.text();
-            throw new Error(`Network response was not ok: ${response.statusText}. Server message: ${errorText || 'No details'}`);
+            throw await startError(response);
         }
         const runId = (await response.json()).id;
 
@@ -338,18 +243,24 @@ async function generateModelAndDownload() {
         // fit in the page's memory. The server names the file.
         const link = document.createElement('a');
         link.className = 'hidden-download-link';
-        link.href = `run-nzcvm/${runId}/download`;
+        link.href = `api/runs/${runId}/download`;
         link.download = '';
         document.body.appendChild(link);
         link.click();
         link.remove();
-        statusMessage.innerHTML = `Model generated successfully, and its download has started. If it has not, <a href="${link.href}" download>download the model here</a>. <a href="https://github.com/ucgmsim/velocity_modelling/blob/main/wiki/OutputFormats.md#hdf5-file-structure" target="_blank" rel="noopener noreferrer">Click here</a> for information about the output format.`;
+        statusMessage.innerHTML = `Model generated successfully, and its download has started. If it has not, <a href="${link.href}" download>download the model here</a>. <a href="https://github.com/ucgmsim/nzcvm#reading-the-output" target="_blank" rel="noopener noreferrer">Click here</a> for information about the output format.`;
         statusMessage.className = 'status-green';
     } catch (error) {
         stopTimer();
         console.error('Error generating model:', error);
-        statusMessage.textContent = `Error: ${error.message}`; // Display detailed error
+        // What the server said about the request is shown as it is.
+        statusMessage.textContent = error.fromServer ? error.message : `Error: ${error.message}`;
         statusMessage.className = 'status-red';
+    } finally {
+        // From now on a message about the form may replace this one.
+        statusMessage.dataset.about = 'done';
+        window.runUnderWay = false;
+        document.getElementById('generateBtn').disabled = !window.lastPreview;
     }
 }
 
