@@ -1,7 +1,7 @@
 # NZCVM web app: Jake's `nzcvm` engine and a form built around it
 
-Design, 18 December 2026. Status: written for Andrew's approval. Nothing is
-built yet.
+Design, 18 December 2026. Status: approved by Andrew on 18 December 2026. The
+plan is `docs/superpowers/plans/2026-12-18-release-3-nzcvm-engine.md`.
 
 This is release 3 of the work that began with
 `2026-12-17-mantle-move-and-refresh-design.md`. It replaces the "Release 3:
@@ -262,12 +262,15 @@ update of the defaults is a deliberate change with a diff.
 
 | Address | Answer |
 | --- | --- |
-| `GET settings` | The defaults, the limits, the tomography's extent, the engine's version, the data's tag |
-| `GET outlines` | The basins' outlines as GeoJSON, in WGS84 |
-| `POST preview` | For a request: each grid's dimensions, the points, the size, the rough time, the footprint in WGS84, and the config as TOML. 400 if the request would be refused |
-| `POST runs` | Starts a run: 202 and its id. 400 as for `preview`. 503 if ten runs are already waiting |
-| `GET runs/<id>` | The run's state, as now |
-| `GET runs/<id>/download` | The zip, as now |
+| `GET api/settings` | The defaults, the limits, the tomography's extent, the engine's version, the data's tag |
+| `GET api/outlines` | The basins' outlines as GeoJSON, in WGS84 |
+| `POST api/preview` | For a request: each grid's dimensions, the points, the size, the rough time, the footprint in WGS84, and the config as TOML. 400 if the request would be refused |
+| `POST api/runs` | Starts a run: 202 and its id. 400 as for `preview`. 503 if ten runs are already waiting |
+| `GET api/runs/<id>` | The run's state, as now |
+| `GET api/runs/<id>/download` | The zip, as now |
+
+The new addresses share the prefix `api/`, because nginx sends requests to the
+backend by their first path segment.
 
 `POST run-nzcvm` and `POST run-nzcvm/start` answer 410 with "This page is out of
 date. Reload it." A page that was open during the update shows that message.
