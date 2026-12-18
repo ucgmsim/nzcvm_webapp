@@ -3,6 +3,32 @@
 // Variables for location markers from uploaded files
 let locationMarkers = [];
 let locationMarkersLayer = null;
+// The uploaded locations as the server takes them for profiles
+window.uploadedSites = [];
+
+// Function to make a location's name one that the server accepts: 1 to 40 letters,
+// digits, dots, hyphens or underscores
+function siteName(name, index) {
+    const cleaned = String(name ?? '').trim().replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 40);
+    return cleaned || `site_${index + 1}`;
+}
+
+// Function to keep the uploaded locations for a request, and say how many there are
+function setUploadedSites(locations, fileHadNames) {
+    window.uploadedSites = locations.map((location, index) => ({
+        longitude: location.lon,
+        latitude: location.lat,
+        site: siteName(fileHadNames(location, index) ? location.name : '', index)
+    }));
+    const summary = document.getElementById('sites-summary');
+    if (summary) {
+        const count = window.uploadedSites.length;
+        summary.textContent = count === 0 ? 'No sites' : `${count} site${count === 1 ? '' : 's'}`;
+    }
+    if (typeof schedulePreview === 'function') {
+        schedulePreview(0);
+    }
+}
 
 // Function to handle file upload for location data
 function handleLocationFileUpload(event) {
@@ -23,6 +49,8 @@ function handleLocationFileUpload(event) {
             const isLLFile = file.name.toLowerCase().endsWith('.ll');
             const locations = parseLocationFile(isLLFile, fileContent);
             displayLocationMarkers(locations);
+            // A location without a name gets "Location N" from the parser.
+            setUploadedSites(locations, (location, index) => location.name && location.name !== `Location ${index + 1}`);
         } catch (error) {
             console.error("Error processing location file:", error);
             alert(`Error processing file: ${error.message}`);
@@ -174,6 +202,7 @@ function clearLocationMarkers(resetInput = true) { // Parameter controls if file
         locationMarkersLayer = null;
     }
     locationMarkers = [];
+    setUploadedSites([], () => false);
 
     // Reset the file input element value only if resetInput is true
     if (resetInput) {

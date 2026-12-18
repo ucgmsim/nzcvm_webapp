@@ -312,3 +312,72 @@ h2 {
 .legend-basin-icon {
     background: #ba0045;
 }
+
+/* The form by purpose */
+.hidden {
+    display: none !important;
+}
+
+.engine-note {
+    background: #fff8e1;
+    border-left: 4px solid #ff7800;
+    padding: 8px 10px;
+    font-size: 0.9em;
+}
+
+.choice {
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    margin-bottom: 12px;
+}
+
+.choice label,
+.form-group.switch label {
+    display: block;
+    font-weight: normal;
+    margin: 3px 0;
+}
+
+#rectangle-form h4 {
+    margin: 14px 0 6px;
+}
+
+.form-group input.half {
+    width: 72px;
+}
+
+.form-group input[type=checkbox],
+.form-group input[type=radio],
+.choice input[type=radio] {
+    width: auto;
+}
+
+.field-error {
+    display: block;
+    color: #c62828;
+    font-size: 0.9em;
+}
+
+.field-error:empty {
+    display: none;
+}
+
+.engine-version {
+    margin-top: 12px;
+    color: #666;
+    font-size: 0.85em;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Profiles have no box. */
+#map-container.profiles-mode .model-rectangle,
+#map-container.profiles-mode .model-footprint,
+#map-container.profiles-mode .rotation-line,
+#map-container.profiles-mode .rotation-handle-icon,
+#map-container.profiles-mode .side-resize-handle-icon {
+    display: none;
+}

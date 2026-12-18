@@ -37,83 +37,152 @@
 
     <div id="form-container">
         <h2>Model Parameters</h2>
+        <p id="engine-note" class="engine-note">This site now generates models with the new
+            <a href="https://github.com/ucgmsim/nzcvm#reading-the-output" target="_blank"
+                rel="noopener noreferrer">NZCVM engine</a>. Its files hold velocities in m/s, with Qp and Qs,
+            in a new layout, and there are no numbered model versions.</p>
         <form id="rectangle-form">
-            <div class="form-group">
+            <fieldset class="choice">
+                <legend>What the model is for:</legend>
+                <label><input type="radio" name="purpose" value="general" checked> General grid</label>
+                <label><input type="radio" name="purpose" value="emod3d"> EMOD3D</label>
+                <label><input type="radio" name="purpose" value="sw4"> SW4</label>
+                <label><input type="radio" name="purpose" value="profiles"> Profiles at sites</label>
+            </fieldset>
+
+            <h4 data-purposes="general emod3d sw4">Area</h4>
+            <div class="form-group" data-purposes="general emod3d sw4">
                 <label for="origin-lat">Origin Latitude:</label>
-                <input type="number" id="origin-lat" step="0.1">
+                <input type="number" id="origin-lat" data-key="origin_lat" step="0.1">
+                <span class="field-error" data-for="origin_lat"></span>
             </div>
-            <div class="form-group">
+            <div class="form-group" data-purposes="general emod3d sw4">
                 <label for="origin-lon">Origin Longitude:</label>
-                <input type="number" id="origin-lon" step="0.1">
+                <input type="number" id="origin-lon" data-key="origin_lon" step="0.1">
+                <span class="field-error" data-for="origin_lon"></span>
             </div>
-            <div class="form-group">
+            <div class="form-group" data-purposes="general emod3d sw4">
                 <label for="extent-x">Extent X (km):</label>
-                <input type="number" id="extent-x" step="5.0" value="300">
+                <input type="number" id="extent-x" data-key="extent_x_km" step="5">
+                <span class="field-error" data-for="extent_x_km"></span>
             </div>
-            <div class="form-group">
+            <div class="form-group" data-purposes="general emod3d sw4">
                 <label for="extent-y">Extent Y (km):</label>
-                <input type="number" id="extent-y" step="5.0" value="300">
+                <input type="number" id="extent-y" data-key="extent_y_km" step="5">
+                <span class="field-error" data-for="extent_y_km"></span>
             </div>
-            <div class="form-group">
-                <label for="xy-spacing">X-Y Spacing (km):</label>
-                <input type="number" id="xy-spacing" step="0.1" value="0.4">
-            </div>
-            <div class="form-group">
-                <label for="extent-zmax">Extent Z Max (km):</label>
-                <input type="number" id="extent-zmax" value="45.0">
-            </div>
-            <div class="form-group">
-                <label for="extent-zmin">Extent Z Min (km):</label>
-                <input type="number" id="extent-zmin" value="0.0">
-            </div>
-            <div class="form-group">
-                <label for="z-spacing">Z Spacing (km):</label>
-                <input type="number" id="z-spacing" step="5.0" value="0.4">
-            </div>
-
-            <div class="form-group">
+            <div class="form-group" data-purposes="general emod3d sw4">
                 <label for="rotation">Rotation (degrees):</label>
-                <input type="number" id="rotation" step="5.0">
+                <input type="number" id="rotation" data-key="rotation" step="5">
+                <span class="field-error" data-for="rotation"></span>
             </div>
 
-            <div class="form-group">
-                <label for="min-vs">Min Vs (km/s):</label>
-                <input type="number" id="min-vs" step="0.1" value="0.5">
+            <h4 data-purposes="profiles">Sites</h4>
+            <div class="form-group" data-purposes="profiles">
+                <span id="sites-summary">No sites</span> uploaded. They come from the "Upload Locations" panel
+                on the map.
+                <span class="field-error" data-for="sites"></span>
             </div>
-            <div class="form-group">
-                <label for="model-version">Model Version:</label>
-                <select id="model-version">
-                    <!-- Options will be populated dynamically from backend -->
+
+            <h4>Grid</h4>
+            <div class="form-group" data-purposes="general emod3d sw4">
+                <label for="depth-km">Depth (km):</label>
+                <input type="number" id="depth-km" data-key="depth_km" step="1">
+                <span class="field-error" data-for="depth_km"></span>
+            </div>
+            <div class="form-group" data-purposes="general">
+                <label for="spacing-xy-m">X-Y spacing (m):</label>
+                <input type="number" id="spacing-xy-m" data-key="spacing_xy_m" step="50">
+                <span class="field-error" data-for="spacing_xy_m"></span>
+            </div>
+            <div class="form-group" data-purposes="general">
+                <label for="spacing-z-m">Z spacing (m):</label>
+                <input type="number" id="spacing-z-m" data-key="spacing_z_m" step="50">
+                <span class="field-error" data-for="spacing_z_m"></span>
+            </div>
+            <div class="form-group" data-purposes="emod3d">
+                <label for="spacing-m">Spacing (m):</label>
+                <input type="number" id="spacing-m" data-key="spacing_m" step="50">
+                <span class="field-error" data-for="spacing_m"></span>
+            </div>
+            <div class="form-group" data-purposes="emod3d">
+                <label for="topography">Topography:</label>
+                <select id="topography" data-key="topography">
+                    <option value="tapered">Tapered (SQUASHED_TAPERED)</option>
+                    <option value="squashed">Squashed (SQUASHED)</option>
                 </select>
+                <span class="field-error" data-for="topography"></span>
+            </div>
+            <div class="form-group" data-purposes="sw4">
+                <label for="finest-spacing-m">Finest spacing (m):</label>
+                <input type="number" id="finest-spacing-m" data-key="finest_spacing_m" step="50">
+                <span class="field-error" data-for="finest_spacing_m"></span>
+            </div>
+            <div class="form-group" data-purposes="sw4">
+                <label for="doubling-1-km">Spacing doubles at depths (km):</label>
+                <input type="number" id="doubling-1-km" step="1" class="half">
+                <input type="number" id="doubling-2-km" step="1" class="half" aria-label="Second doubling depth (km)">
+                <span class="field-error" data-for="doubling_depths_km"></span>
+            </div>
+            <div class="form-group" data-purposes="profiles">
+                <label for="depth-m">Depth (m):</label>
+                <input type="number" id="depth-m" data-key="depth_m" step="100">
+                <span class="field-error" data-for="depth_m"></span>
+            </div>
+            <div class="form-group" data-purposes="profiles">
+                <label for="profile-spacing-z-m">Z spacing (m):</label>
+                <input type="number" id="profile-spacing-z-m" data-key="spacing_z_m" step="5">
+                <span class="field-error" data-for="spacing_z_m"></span>
             </div>
 
-            <div class="form-group">
-                <label for="topo-type">Topo Type:</label>
-                <select id="topo-type">
-                    <option value="SQUASHED_TAPERED">SQUASHED_TAPERED</option>
-                    <option value="SQUASHED">SQUASHED</option>
-                    <option value="BULLDOZED">BULLDOZED</option>
-                    <option value="TRUE">TRUE</option>
-                </select>
+            <h4>Model</h4>
+            <div class="form-group switch" data-purposes="general emod3d sw4 profiles">
+                <label><input type="checkbox" id="basins" data-key="basins"> Basins</label>
+                <span class="field-error" data-for="basins"></span>
+            </div>
+            <div class="form-group" data-purposes="general emod3d sw4 profiles">
+                <label for="min-vs">Minimum Vs (m/s):</label>
+                <input type="number" id="min-vs" data-key="min_vs" step="50">
+                <span class="field-error" data-for="min_vs"></span>
             </div>
 
-            <div class="form-group">
-                <label for="output-dir">Output Directory:</label>
-                <input type="text" id="output-dir" value="/tmp">
+            <h4>Steps</h4>
+            <div class="form-group switch" data-purposes="general emod3d sw4 profiles">
+                <label><input type="checkbox" id="taper" data-key="taper"> Near-surface taper</label>
+                <span class="field-error" data-for="taper"></span>
             </div>
+            <div class="form-group switch" data-purposes="general emod3d sw4 profiles">
+                <label><input type="checkbox" id="offshore" data-key="offshore"> Offshore profile</label>
+                <span class="field-error" data-for="offshore"></span>
+            </div>
+            <div class="form-group switch" data-purposes="general emod3d sw4 profiles">
+                <label><input type="checkbox" id="averaging" data-key="averaging"> Depth averaging</label>
+                <span class="field-error" data-for="averaging"></span>
+            </div>
+            <div class="form-group switch" data-purposes="sw4">
+                <label><input type="checkbox" id="vs-floor" data-key="vs_floor"> Vs of at least 1600 m/s below the first doubling depth</label>
+                <span class="field-error" data-for="vs_floor"></span>
+            </div>
+
+            <h4>Output</h4>
+            <div class="form-group switch" data-purposes="general">
+                <label><input type="radio" name="format" value="hdf5" checked> HDF5 (one .h5 file)</label>
+                <label><input type="radio" name="format" value="zarr"> Zarr (a folder, about half the size)</label>
+                <span class="field-error" data-for="format"></span>
+            </div>
+            <div class="form-group" data-purposes="emod3d">The three binary files that EMOD3D reads.</div>
+            <div class="form-group" data-purposes="sw4">An sfile, for SW4 with topography.</div>
+            <div class="form-group" data-purposes="profiles">A CSV table with a row for each sample.</div>
 
             <div id="grid-calculations" style="margin-top: 15px; padding-top: 10px; border-top: 1px solid #ccc;">
-                <h4>Number of points in grid:</h4>
-                <div id="grid-nx-display">X dimension: <span>---</span></div>
-                <div id="grid-ny-display">Y dimension: <span>---</span></div>
-                <div id="grid-nz-display">Z dimension: <span>---</span></div>
-                <div id="grid-total-display" style="margin-top: 5px; font-weight: bold;">Total: <span>---</span>
+                <h4>What the model will be:</h4>
+                <div id="grid-dims-display">Points along X, Y and Z: <span>---</span></div>
+                <div id="grid-total-display" style="margin-top: 5px; font-weight: bold;">Total points: <span>---</span>
                 </div>
-                <div id="grid-modelsize-display" style="margin-top: 5px; font-weight: bold;">Model size (incl. Vp, Vs,
-                    density, basin mask):
-                    <span>---</span>
+                <div id="grid-modelsize-display" style="margin-top: 5px; font-weight: bold;">Model size, before it is
+                    zipped: <span>---</span>
                 </div>
-                <div id="grid-runtime-display" style="margin-top: 5px; font-weight: bold;">Approx. run time (min):
+                <div id="grid-runtime-display" style="margin-top: 5px; font-weight: bold;">Approx. run time:
                     <span>---</span>
                 </div>
             </div>
@@ -124,6 +193,7 @@
         <button class="download-btn" id="downloadBtn">Download configuration file</button>
         <button class="generate-btn" id="generateBtn">Generate model & download files</button>
         <div id="status-message" style="margin-top: 10px; font-weight: bold;"></div>
+        <div id="engine-version" class="engine-version"></div>
     </div>
 
     <script src="js/utils.js?v=dev" defer></script>

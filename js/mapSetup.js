@@ -50,8 +50,8 @@ window.initialOriginLat = initialOriginLat; // Make global
 export const initialOriginLon = 174.7762;
 window.initialOriginLon = initialOriginLon; // Make global
 
-export const initialExtentX = 300; // width in km
+export const initialExtentX = 200; // width in km
 window.initialExtentX = initialExtentX; // Make global
 
-export const initialExtentY = 300; // height in km
+export const initialExtentY = 200; // height in km
 window.initialExtentY = initialExtentY; // Make global

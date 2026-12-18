@@ -3,15 +3,30 @@
 The page loads its map library from the internet, as it does for its users.
 """
 
+import time
 from collections.abc import Iterator
 
 import pytest
 from playwright.sync_api import Browser, Page, expect, sync_playwright
-from stand_in_site import StandInSite
+from stand_in_site import FOOTPRINT, PREVIEW, StandInSite
 
 # The page checks on a run this often here; every few seconds for its users.
 INTERVAL_MS = 50
 GIVE_UP_MS = 1500
+# How long the page waits after a change before it asks for a preview.
+PREVIEW_DELAY_MS = 100
+STATIONS = b"172.63 -43.53 AAA\n174.77 -41.28 B;B\n173.0 -42.0\n"
+AREA = {"origin_lat", "origin_lon", "rotation", "extent_x_km", "extent_y_km"}
+SHARED = {"purpose", "basins", "min_vs", "taper", "offshore", "averaging", "format"}
+KEYS = {
+    "general": AREA | SHARED | {"depth_km", "spacing_xy_m", "spacing_z_m"},
+    "emod3d": AREA | SHARED | {"depth_km", "spacing_m", "topography"},
+    "sw4": AREA
+    | SHARED
+    | {"depth_km", "finest_spacing_m", "doubling_depths_km", "vs_floor"},
+    "profiles": SHARED | {"depth_m", "spacing_z_m", "sites"},
+}
+OUTLINES = "path.leaflet-interactive[stroke='#ba0045']"
 
 
 @pytest.fixture(scope="module")
@@ -31,16 +46,22 @@ def site() -> Iterator[StandInSite]:
 
 @pytest.fixture
 def page(browser: Browser, site: StandInSite) -> Iterator[Page]:
-    context = browser.new_context(viewport={"width": 1400, "height": 1000})
+    context = browser.new_context(
+        viewport={"width": 1400, "height": 1000},
+        permissions=["clipboard-read", "clipboard-write"],
+    )
     opened = context.new_page()
     opened.script_errors = []
     opened.on("pageerror", lambda error: opened.script_errors.append(str(error)))
     opened.add_init_script(
         f"window.NZCVM_CHECK_INTERVAL_MS = {INTERVAL_MS};"
         f"window.NZCVM_GIVE_UP_MS = {GIVE_UP_MS};"
+        f"window.NZCVM_PREVIEW_DELAY_MS = {PREVIEW_DELAY_MS};"
     )
     opened.goto(site.url)
     expect(opened.locator("path.leaflet-interactive").first).to_be_visible()
+    # The first preview has arrived.
+    expect(opened.locator("#generateBtn")).to_be_enabled()
     yield opened
     context.close()
 
@@ -49,56 +70,344 @@ def generate(page: Page) -> None:
     page.click("#generateBtn")
 
 
-def set_small_grid(page: Page) -> None:
-    for field, value in (("extent-x", "20"), ("extent-y", "20"), ("extent-zmax", "10")):
-        page.fill(f"#{field}", value)
-        page.dispatch_event(f"#{field}", "change")
+def choose(page: Page, purpose: str) -> None:
+    page.check(f"input[name=purpose][value={purpose}]")
+
+
+def change(page: Page, field: str, value: str) -> None:
+    page.fill(f"#{field}", value)
+
+
+def upload_sites(page: Page) -> None:
+    page.set_input_files(
+        "#location-file-input",
+        files=[{"name": "s.ll", "mimeType": "text/plain", "buffer": STATIONS}],
+    )
 
 
 def status(page: Page):
     return page.locator("#status-message")
 
 
+def error_at(page: Page, key: str):
+    return page.locator(f".field-error[data-for={key}]")
+
+
+def last_preview(site: StandInSite) -> dict:
+    return site.previews_after(3 * PREVIEW_DELAY_MS / 1000)[-1]
+
+
 def test_page_loads_without_script_errors(page: Page):
     assert page.script_errors == []
 
 
-def test_default_version_is_selected_though_it_is_not_first(page: Page):
-    options = page.locator("#model-version option")
-    assert options.all_text_contents() == ["3.01 EP2020", "2.09", "2.09 no basin"]
-    selected = page.eval_on_selector(
-        "#model-version", "list => list.selectedOptions[0].textContent"
+def test_form_starts_with_the_servers_values(page: Page, site: StandInSite):
+    expect(page.locator("input[name=purpose][value=general]")).to_be_checked()
+    for field, value in (
+        ("extent-x", 200),
+        ("extent-y", 200),
+        ("rotation", 0),
+        ("depth-km", 30),
+        ("spacing-xy-m", 400),
+        ("spacing-z-m", 400),
+        ("min-vs", 500),
+    ):
+        assert float(page.input_value(f"#{field}")) == value, field
+    expect(page.locator("input[name=format][value=hdf5]")).to_be_checked()
+    for switch in ("basins", "taper", "offshore", "averaging"):
+        expect(page.locator(f"#{switch}")).to_be_checked()
+    first = site.previews[0]
+    assert (first["extent_x_km"], first["depth_km"], first["format"]) == (
+        200,
+        30,
+        "hdf5",
     )
-    assert selected == "2.09"
 
 
-def test_min_vs_is_labelled_in_km_per_second(page: Page):
-    """The value goes to the engine as it is, and 0.5 means km/s there."""
-    assert page.inner_text("label[for=min-vs]") == "Min Vs (km/s):"
+@pytest.mark.parametrize(
+    "purpose, shown, hidden",
+    [
+        ("general", ["spacing-xy-m", "spacing-z-m", "depth-km", "extent-x"], ["spacing-m", "finest-spacing-m", "depth-m", "vs-floor", "topography"]),
+        ("emod3d", ["spacing-m", "topography", "depth-km", "rotation"], ["spacing-xy-m", "spacing-z-m", "finest-spacing-m", "depth-m", "vs-floor"]),
+        ("sw4", ["finest-spacing-m", "doubling-1-km", "doubling-2-km", "vs-floor", "depth-km"], ["spacing-m", "spacing-xy-m", "depth-m", "topography"]),
+        ("profiles", ["depth-m", "profile-spacing-z-m", "min-vs", "basins"], ["extent-x", "extent-y", "origin-lat", "rotation", "depth-km", "spacing-m", "spacing-xy-m"]),
+    ],
+)  # fmt: skip
+def test_purpose_decides_the_fields(
+    page: Page, purpose: str, shown: list[str], hidden: list[str]
+):
+    choose(page, purpose)
+    for field in shown:
+        expect(page.locator(f"#{field}")).to_be_visible()
+    for field in hidden:
+        expect(page.locator(f"#{field}")).to_be_hidden()
+    assert page.script_errors == []
 
 
-def test_version_without_basins_draws_no_outlines(page: Page):
-    outlines = page.locator("path.leaflet-interactive[stroke='#ba0045']")
+def test_each_purpose_starts_with_its_own_values(page: Page):
+    choose(page, "sw4")
+    assert float(page.input_value("#finest-spacing-m")) == 200
+    assert float(page.input_value("#doubling-1-km")) == 3
+    assert float(page.input_value("#doubling-2-km")) == 25
+    expect(page.locator("#vs-floor")).to_be_checked()
+    choose(page, "emod3d")
+    assert float(page.input_value("#spacing-m")) == 400
+    assert page.input_value("#topography") == "tapered"
+    choose(page, "profiles")
+    assert float(page.input_value("#depth-m")) == 1000
+    assert float(page.input_value("#profile-spacing-z-m")) == 10
+
+
+@pytest.mark.parametrize("purpose", ["general", "emod3d", "sw4", "profiles"])
+def test_request_has_only_the_purposes_keys(
+    page: Page, site: StandInSite, purpose: str
+):
+    if purpose == "profiles":
+        upload_sites(page)
+    choose(page, purpose)
+    expect(page.locator("#generateBtn")).to_be_enabled()
+    request = last_preview(site)
+    assert request["purpose"] == purpose
+    assert set(request) == KEYS[purpose]
+    for key, value in request.items():
+        if key.endswith(("_km", "_m")) and key != "doubling_depths_km":
+            assert isinstance(value, int | float), key
+    if purpose == "sw4":
+        assert request["doubling_depths_km"] == [3, 25]
+        assert request["vs_floor"] is True
+    assert (
+        request["format"]
+        == {
+            "general": "hdf5",
+            "emod3d": "emod3d",
+            "sw4": "sfile",
+            "profiles": "csv",
+        }[purpose]
+    )
+
+
+def test_grid_size_and_time_come_from_the_server(page: Page):
+    expect(page.locator("#grid-dims-display span")).to_have_text("226 x 226 x 51")
+    expect(page.locator("#grid-total-display span")).to_have_text("2.6 million")
+    expect(page.locator("#grid-modelsize-display span")).to_have_text("104 MB")
+    expect(page.locator("#grid-runtime-display span")).to_have_text("15 s")
+
+
+def test_small_and_large_numbers_are_shown_in_their_units(
+    page: Page, site: StandInSite
+):
+    site.preview = lambda _: (200, PREVIEW | {"points": 3927, "bytes": 1_163_000_000})
+    change(page, "depth-km", "31")
+    expect(page.locator("#grid-total-display span")).to_have_text("3,927")
+    expect(page.locator("#grid-modelsize-display span")).to_have_text("1.16 GB")
+
+
+def test_two_sw4_grids_are_both_shown(page: Page, site: StandInSite):
+    grids = [
+        {"name": "fine", "nx": 1001, "ny": 1001, "nz": 27},
+        {"name": "medium", "nx": 501, "ny": 501, "nz": 56},
+    ]
+    site.preview = lambda _: (200, PREVIEW | {"grids": grids})
+    choose(page, "sw4")
+    dims = page.locator("#grid-dims-display span")
+    expect(dims).to_contain_text("1001 x 1001 x 27")
+    expect(dims).to_contain_text("501 x 501 x 56")
+
+
+def test_preview_is_asked_again_after_a_change_but_not_at_every_key(
+    page: Page, site: StandInSite
+):
+    before = len(last_preview(site) and site.previews)
+    page.locator("#depth-km").fill("")
+    page.locator("#depth-km").press_sequentially("12345", delay=10)
+    after = site.previews_after(3 * PREVIEW_DELAY_MS / 1000)
+    assert 1 <= len(after) - before <= 2
+    assert after[-1]["depth_km"] == 12345
+
+
+def test_moving_the_box_on_the_map_asks_for_a_new_preview(
+    page: Page, site: StandInSite
+):
+    before = len(last_preview(site) and site.previews)
+    # What dragging the rectangle calls.
+    page.evaluate("updateFormValues()")
+    assert len(site.previews_after(3 * PREVIEW_DELAY_MS / 1000)) == before + 1
+
+
+def test_refusal_is_shown_beside_its_field_and_the_button_is_off(
+    page: Page, site: StandInSite
+):
+    site.refuse("Depth must be a number from 0.1 to 1000 km.", "depth_km")
+    change(page, "depth-km", "5000")
+    expect(error_at(page, "depth_km")).to_have_text(
+        "Depth must be a number from 0.1 to 1000 km."
+    )
+    expect(page.locator("#generateBtn")).to_be_disabled()
+    expect(page.locator("#downloadBtn")).to_be_disabled()
+    expect(page.locator("#grid-total-display span")).to_have_text("---")
+    assert page.evaluate("window.lastPreview") is None
+
+
+def test_refusal_goes_when_the_value_is_corrected(page: Page, site: StandInSite):
+    site.refuse("Depth must be a number from 0.1 to 1000 km.", "depth_km")
+    change(page, "depth-km", "5000")
+    expect(error_at(page, "depth_km")).not_to_be_empty()
+    site.preview = site.usual_preview
+    change(page, "depth-km", "20")
+    expect(error_at(page, "depth_km")).to_be_empty()
+    expect(page.locator("#generateBtn")).to_be_enabled()
+    expect(page.locator("#grid-total-display span")).to_have_text("2.6 million")
+
+
+def test_refusal_without_a_field_is_shown_as_the_status(page: Page, site: StandInSite):
+    site.refuse("The model would be about 2.57 GB.", None)
+    change(page, "depth-km", "45")
+    expect(status(page)).to_have_text("The model would be about 2.57 GB.")
+    expect(status(page)).to_have_class("status-red")
+    site.preview = site.usual_preview
+    change(page, "depth-km", "20")
+    expect(status(page)).to_be_empty()
+
+
+def test_server_that_does_not_answer_a_preview_is_reported(
+    page: Page, site: StandInSite
+):
+    site.preview = lambda _: (502, {})
+    change(page, "depth-km", "20")
+    expect(status(page)).to_contain_text("could not be reached")
+    expect(page.locator("#generateBtn")).to_be_disabled()
+
+
+def test_late_answer_to_an_older_request_is_ignored(page: Page, site: StandInSite):
+    def answer(body: dict) -> tuple[int, dict]:
+        if body["depth_km"] == 11:
+            time.sleep(1.0)
+            return 200, PREVIEW | {"points": 1111}
+        return 200, PREVIEW | {"points": 2222}
+
+    site.preview = answer
+    asked = len(site.previews)
+    change(page, "depth-km", "11")
+    while len(site.previews) == asked:
+        time.sleep(0.02)
+    change(page, "depth-km", "22")
+    total = page.locator("#grid-total-display span")
+    expect(total).to_have_text("2,222")
+    page.wait_for_timeout(1300)
+    expect(total).to_have_text("2,222")
+    assert page.evaluate("window.lastPreview.points") == 2222
+
+
+def test_footprint_from_the_server_is_drawn(page: Page):
+    expect(page.locator("path.model-footprint")).to_have_count(1)
+    drawn = page.evaluate(
+        "window.modelFootprint.getLatLngs()[0].map(p => [p.lng, p.lat])"
+    )
+    assert drawn == FOOTPRINT[:-1]
+
+
+def test_footprint_goes_while_a_request_is_refused(page: Page, site: StandInSite):
+    site.refuse(
+        "The area lies outside the extent of the tomography model.", "origin_lat"
+    )
+    change(page, "origin-lat", "-10")
+    expect(error_at(page, "origin_lat")).not_to_be_empty()
+    expect(page.locator("path.model-footprint")).to_have_count(0)
+
+
+def test_basins_switch_hides_the_outlines(page: Page, site: StandInSite):
+    outlines = page.locator(OUTLINES)
     expect(outlines).to_have_count(1)
-    page.select_option("#model-version", label="2.09 no basin")
+    page.uncheck("#basins")
     expect(outlines).to_have_count(0)
-    page.select_option("#model-version", label="3.01 EP2020")
+    assert last_preview(site)["basins"] is False
+    page.check("#basins")
     expect(outlines).to_have_count(1)
     assert page.script_errors == []
 
 
+def test_outlines_are_drawn_when_they_arrive_before_the_settings(
+    page: Page, site: StandInSite
+):
+    """The switch for the basins is only set once the settings have come."""
+    site.settings_delay = 0.7
+    page.reload()
+    expect(page.locator("#generateBtn")).to_be_enabled()
+    expect(page.locator(OUTLINES)).to_have_count(1)
+
+
+def test_profiles_hide_the_box_and_use_the_uploaded_sites(
+    page: Page, site: StandInSite
+):
+    upload_sites(page)
+    choose(page, "profiles")
+    expect(page.locator("path.model-rectangle")).to_be_hidden()
+    expect(page.locator("path.model-footprint")).to_have_count(0)
+    expect(page.locator("#sites-summary")).to_have_text("3 sites")
+    assert last_preview(site)["sites"] == [
+        {"longitude": 172.63, "latitude": -43.53, "site": "AAA"},
+        {"longitude": 174.77, "latitude": -41.28, "site": "B_B"},
+        {"longitude": 173.0, "latitude": -42.0, "site": "site_3"},
+    ]
+    choose(page, "general")
+    expect(page.locator("path.model-rectangle")).to_be_visible()
+
+
+def test_profiles_without_sites_say_what_is_missing(page: Page, site: StandInSite):
+    asked = len(last_preview(site) and site.previews)
+    choose(page, "profiles")
+    expect(error_at(page, "sites")).to_have_text("Upload a file of sites first.")
+    expect(page.locator("#generateBtn")).to_be_disabled()
+    assert len(site.previews_after(3 * PREVIEW_DELAY_MS / 1000)) == asked
+    upload_sites(page)
+    expect(error_at(page, "sites")).to_be_empty()
+    expect(page.locator("#generateBtn")).to_be_enabled()
+    page.click("#clear-locations-btn")
+    expect(error_at(page, "sites")).to_have_text("Upload a file of sites first.")
+
+
+def test_engine_and_data_versions_are_shown(page: Page):
+    expect(page.locator("#engine-version")).to_contain_text("2026.12.6")
+    expect(page.locator("#engine-version")).to_contain_text("v2026.12.6")
+
+
+def test_note_about_the_new_engine_is_shown(page: Page):
+    expect(page.locator("#engine-note")).to_contain_text("m/s")
+    expect(page.locator("#engine-note a")).to_have_attribute(
+        "href", "https://github.com/ucgmsim/nzcvm#reading-the-output"
+    )
+
+
+def test_units_are_on_the_labels(page: Page):
+    assert page.inner_text("label[for=min-vs]") == "Minimum Vs (m/s):"
+    assert page.inner_text("label[for=spacing-xy-m]") == "X-Y spacing (m):"
+    assert page.inner_text("label[for=depth-km]") == "Depth (km):"
+
+
+def test_download_gives_the_servers_config(page: Page):
+    with page.expect_download() as download:
+        page.click("#downloadBtn")
+    assert download.value.suggested_filename == "nzcvm.toml"
+    with open(download.value.path()) as config:
+        assert config.read() == PREVIEW["config"]
+
+
+def test_copy_gives_the_servers_config(page: Page):
+    page.click("#copyBtn")
+    expect(page.locator("#copyBtn")).to_have_text("Copied!")
+    assert page.evaluate("navigator.clipboard.readText()") == PREVIEW["config"]
+
+
 def test_long_run_is_downloaded_when_it_is_ready(page: Page, site: StandInSite):
     site.answers = ["queued", "running", "running", "running", "done"]
-    page.select_option("#model-version", label="3.01 EP2020")
-    set_small_grid(page)
     with page.expect_download() as download:
         generate(page)
-    assert download.value.suggested_filename == "nzcvm_output_x.zip"
+    assert download.value.suggested_filename == "nzcvm_general_x.zip"
     expect(status(page)).to_have_class("status-green")
     assert site.checks == 5
     (request,) = site.requests
-    assert request["MODEL_VERSION"] == "3.01_EP2020"
-    assert request["EXTENT_X"] == 20
+    assert request == site.previews[-1]
+    assert request["purpose"] == "general"
 
 
 def test_countdown_is_shown_while_the_model_is_generated(page: Page, site: StandInSite):
@@ -158,6 +467,10 @@ def test_hours_asleep_do_not_count_as_a_lost_connection(page: Page, site: StandI
 
 def test_countdown_is_right_after_the_tab_was_hidden(page: Page, site: StandInSite):
     site.answers = ["running"]
+    # 55 and a half minutes, so that the minutes do not change during the test.
+    site.preview = lambda _: (200, PREVIEW | {"seconds": 3330})
+    change(page, "depth-km", "31")
+    expect(page.locator("#grid-runtime-display span")).to_have_text("56 min")
     generate(page)
     expect(status(page)).to_contain_text("remaining: 5")
     minutes = int(status(page).inner_text().split("remaining: ")[1].split(":")[0])
@@ -187,34 +500,8 @@ def test_run_that_dies_is_explained(
     assert site.checks == checks == 2
 
 
-def test_default_grid_is_accepted(page: Page, site: StandInSite):
-    site.answers = ["running"]
-    generate(page)
-    expect(status(page)).to_contain_text("remaining: 5")  # 50-odd minutes
-    assert site.requests[0]["EXTENT_X"] == 300
-
-
-def test_grid_has_the_depth_level_that_the_engine_adds(page: Page):
-    """20 km at 0.4 km is 50 columns; 10 km deep is 25 levels, and one more."""
-    set_small_grid(page)
-    expect(page.locator("#grid-nx-display span")).to_have_text("50")
-    expect(page.locator("#grid-nz-display span")).to_have_text("26")
-    expect(page.locator("#grid-total-display span")).to_have_text("65,000")
-
-
-def test_model_estimated_at_an_hour_is_refused(page: Page, site: StandInSite):
-    page.fill("#xy-spacing", "0.3")
-    generate(page)
-    expect(status(page)).to_contain_text("less than 1 hour")
-    assert site.requests == []
-
-
 def test_locations_can_be_uploaded(page: Page):
     markers = page.locator("path.leaflet-interactive:not([stroke='#ba0045'])")
     before = markers.count()
-    stations = b"172.63 -43.53 AAA\n174.77 -41.28 BBB\n"
-    page.set_input_files(
-        "#location-file-input",
-        files=[{"name": "s.ll", "mimeType": "text/plain", "buffer": stations}],
-    )
-    expect(markers).to_have_count(before + 2)
+    upload_sites(page)
+    expect(markers).to_have_count(before + 3)
