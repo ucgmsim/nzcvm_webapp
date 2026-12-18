@@ -31,6 +31,14 @@ OUTPUT_NAMES = {
     "sfile": "model.sfile",
     "csv": "profiles.csv",
 }
+# What the engine calls each output.
+ENGINE_FORMATS = {
+    "hdf5": "netcdf",
+    "zarr": "zarr",
+    "emod3d": "emod3d",
+    "sfile": "sfile",
+    "csv": "csv",
+}
 FORMATS = {
     "general": ("hdf5", "zarr"),
     "emod3d": ("emod3d",),

@@ -211,7 +211,7 @@ page uses today.
 | --- | --- | --- | --- |
 | General grid | depth 30 km, X-Y and Z spacing 400 m | 19 million | about 730 MB |
 | EMOD3D | depth 30 km, spacing 400 m | 19 million | about 230 MB |
-| SW4 | depth 30 km, finest spacing 200 m, doubling at 3 and 25 km (the team's 0.5 Hz grid) | about 31 million | about 800 MB |
+| SW4 | depth 30 km, finest spacing 200 m, doubling at 3 and 25 km (the team's 0.5 Hz grid) | about 42 million | about 1.2 GB |
 | Profiles at sites | depth 1,000 m, Z spacing 10 m | 101 per site | small |
 
 Today's start, 300 x 300 x 45 km at 400 m, would be 2.6 GB as HDF5, over the

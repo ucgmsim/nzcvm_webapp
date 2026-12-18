@@ -48,32 +48,25 @@ SMALL_AREA = {"extent_x_km": 20.0, "extent_y_km": 16.0}
 
 def small_general(output_format: str = "hdf5", **changes: Any) -> dict[str, Any]:
     """Return a request for a general grid of 21 x 17 x 11 points."""
-    return general(
-        **SMALL_AREA,
-        depth_km=2.0,
-        spacing_xy_m=1000.0,
-        spacing_z_m=200.0,
-        format=output_format,
-        **changes,
-    )
+    small = {"depth_km": 2.0, "spacing_xy_m": 1000.0, "spacing_z_m": 200.0}
+    return general(**SMALL_AREA | small | {"format": output_format} | changes)
 
 
 def small_emod3d(**changes: Any) -> dict[str, Any]:  # any JSON value
-    """Return a request for an EMOD3D model of 20 x 16 x 4 points."""
-    return emod3d(**SMALL_AREA, depth_km=2.0, spacing_m=500.0, **changes)
+    """Return a request for an EMOD3D model of 40 x 32 x 4 points."""
+    return emod3d(**SMALL_AREA | {"depth_km": 2.0, "spacing_m": 500.0} | changes)
 
 
 def small_sw4(**changes: Any) -> dict[str, Any]:  # any JSON value
     """Return a request for an SW4 model with two blocks."""
-    return sw4(
-        **SMALL_AREA,
-        depth_km=4.0,
-        finest_spacing_m=500.0,
-        doubling_depths_km=[1.0, 25.0],
-        **changes,
-    )
+    small = {
+        "depth_km": 4.0,
+        "finest_spacing_m": 500.0,
+        "doubling_depths_km": [1.0, 25.0],
+    }
+    return sw4(**SMALL_AREA | small | changes)
 
 
 def small_profiles(**changes: Any) -> dict[str, Any]:  # any JSON value
     """Return a request for two profiles of 11 samples."""
-    return profiles(depth_m=200.0, spacing_z_m=20.0, **changes)
+    return profiles(**{"depth_m": 200.0, "spacing_z_m": 20.0} | changes)
