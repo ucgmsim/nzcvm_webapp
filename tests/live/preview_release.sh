@@ -240,6 +240,11 @@ answer=$(post api/runs "$(general 300 45 400)")
 echo "$answer" | tail -n 2
 [[ "$answer" == 400$'\n'*"The largest that this site generates is 2 GB"* ]] || fail "it is not refused"
 
+step "A model deeper than the tomography"
+answer=$(post api/preview "$(general 20 760 1000)")
+echo "$answer" | tail -n 2
+[[ "$answer" == 400$'\n'*"ends 750 km down"*'"field":"depth_km"'* ]] || fail "it is not refused"
+
 engine_processes() {
     docker exec "$backend" python -c '
 import os
